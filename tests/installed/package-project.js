@@ -111,8 +111,9 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
         console.log('[installed:package] package cached');
 
         if (obsolete) {
+            const manifestUri = vscode.Uri.file(projectPath);
             const expectPackageDiagnostic = () => until(() => {
-                const errors = vscode.languages.getDiagnostics(main.uri)
+                const errors = vscode.languages.getDiagnostics(manifestUri)
                     .filter(item => item.severity === vscode.DiagnosticSeverity.Error);
                 const error = errors.find(item => {
                     const code = typeof item.code === 'object' && item.code !== null ? item.code.value : item.code;
@@ -121,6 +122,11 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
                 return error || null;
             }, 'incompatible package must appear in Problems');
             const diagnostic = await expectPackageDiagnostic();
+            const manifestLines = fs.readFileSync(projectPath, 'utf8').split(/\r?\n/);
+            const referenceLine = manifestLines.findIndex(line => line.includes('PackageReference Include='));
+            assert.equal(diagnostic.range.start.line, referenceLine);
+            assert.equal(manifestLines[referenceLine].slice(diagnostic.range.start.character, diagnostic.range.end.character), 'PackageReference');
+            assert.ok(!vscode.languages.getDiagnostics(main.uri).some(item => item.message.includes('Partial semantic analysis:')));
             assert.ok(diagnostic.message.includes(fixture.PackageId + '@' + fixture.Version));
             assert.ok(diagnostic.message.includes(fixture.ApiFormat));
             assert.ok(diagnostic.message.includes("expected 'cvolo.package-api.v7'"));
@@ -197,7 +203,7 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
                     fs.writeFileSync(projectPath, updatedManifest);
                     fs.writeFileSync(lockPath, compatiblePackage.lockText);
                     await vscode.commands.executeCommand('cvolo.retryPackageAnalysis');
-                    await until(() => vscode.languages.getDiagnostics(main.uri).some(item =>
+                    await until(() => vscode.languages.getDiagnostics(manifestUri).some(item =>
                         item.message.includes(compatiblePackage.fixture.PackageId + '@' + compatiblePackage.fixture.Version)
                         && item.message.includes('missing from the local cache')), 'partial analysis must report the new missing package');
                     assert.deepEqual(await definitions(main, 'PackageValue'), []);
@@ -224,7 +230,8 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
             // a navigation request or another source edit. The host watcher
             // and server reconciliation may both deliver the lock change.
             await until(() => vscode.languages.getDiagnostics(main.uri)
-                .every(item => item.severity !== vscode.DiagnosticSeverity.Error), 'package update must clear errors without another semantic request');
+                .every(item => item.severity !== vscode.DiagnosticSeverity.Error)
+                && vscode.languages.getDiagnostics(manifestUri).length === 0, 'package update must clear source and manifest errors without another semantic request');
             const recoveredTarget = await packageDefinition(main, 'PackageValue', 'Api.cvl');
             assert.ok(recoveredTarget.uri.fsPath.toLowerCase().includes(compatiblePackage.fixture.PackageId.toLowerCase()));
             const declaration = main.positionAt(edited.indexOf('LocalValue('));
@@ -253,8 +260,8 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
             // the server's actual didClose contract rather than that cache's timing.
             await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
             await client.sendNotification('textDocument/didClose', { textDocument: { uri: main.uri.toString() } });
-            await until(() => vscode.languages.getDiagnostics(main.uri).length === 0,
-                'didClose must clear the project diagnostics');
+            await until(() => vscode.languages.getDiagnostics(main.uri).length === 0
+                && vscode.languages.getDiagnostics(manifestUri).length === 0, 'didClose must clear the project diagnostics');
             console.log('[installed:package:obsolete] partial navigation and ' + (retryAfterInstall ? 'manual cache retry' : 'automatic lock recovery') + ' for ' + fixture.PackageId);
             return;
         }
