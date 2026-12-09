@@ -162,6 +162,10 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
                 assert.equal(rename, null, 'rename preparation must be disabled in partial analysis');
             }
 
+            await until(() => vscode.languages.getDiagnostics(main.uri).some(item =>
+                item.severity === vscode.DiagnosticSeverity.Warning
+                && item.message.includes('Provisional (partial semantic analysis):')
+                && item.message.includes('PackageValue')), 'missing package call must be a provisional warning');
             await expectLocalNavigation(source);
             const edited = '\n' + source;
             await replace(main, edited);
