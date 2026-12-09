@@ -1,0 +1,56 @@
+name: Installed VSIX smoke
+
+on:
+  push:
+    branches:
+      - fix/release-parity
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win32-x64
+          - os: ubuntu-latest
+            target: linux-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Download immutable published VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          vsix="cvolo-language-${version}-${TARGET}.vsix"
+          mkdir -p published
+          gh release download "v${version}" --repo "${GITHUB_REPOSITORY}" --pattern "${vsix}" --pattern SHA256SUMS --dir published
+          cd published
+          grep -F "  ${vsix}" SHA256SUMS | sha256sum --check --strict
+          echo "CVOLO_INSTALLED_VSIX=published/${vsix}" >> "$GITHUB_ENV"
+      - name: Install Linux display dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libgbm1 libnss3
+      - name: Run installed extension in VS Code
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node tests/runInstalled.js "$CVOLO_INSTALLED_VSIX"
+          else
+            node tests/runInstalled.js "$CVOLO_INSTALLED_VSIX"
+          fi

@@ -1,0 +1,88 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const vscode = require('vscode');
+const pin = require('../../.github/language-server-release.json');
+const { ridFor, executableForRid } = require('../../server-platform');
+
+const EXTENSION_ID = 'cvololang.cvolo-language';
+
+async function until(check, description) {
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
+        const value = await check();
+        if (value) return value;
+        await new Promise(resolve => setTimeout(resolve, 250));
+    }
+
+    throw new Error('Timed out: ' + description);
+}
+
+async function run() {
+    const extension = vscode.extensions.getExtension(EXTENSION_ID);
+    assert.ok(extension, 'Cvolo must be installed from the VSIX');
+    const relative = path.relative(fs.realpathSync(process.env.CVOLO_INSTALLED_EXTENSIONS_DIR),
+        fs.realpathSync(extension.extensionPath));
+    assert.ok(relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative),
+        'Cvolo must run from the private installation, not the source checkout');
+
+    const config = vscode.workspace.getConfiguration('cvolo');
+    assert.equal(config.get('server.path', ''), '');
+    assert.equal(config.get('debug.logging'), 'auto');
+
+    const rid = ridFor(process.platform, process.arch);
+    assert.ok(rid, 'supported host RID');
+    const serverDir = path.join(extension.extensionPath, 'server', rid);
+    const manifest = JSON.parse(fs.readFileSync(path.join(serverDir, 'bundle-manifest.json'), 'utf8'));
+    assert.equal(manifest.rid, rid);
+    const server = path.join(serverDir, executableForRid(rid));
+    const version = spawnSync(server, ['--version', '--json'], {
+        encoding: 'utf8', windowsHide: true, timeout: 15000
+    });
+    assert.ifError(version.error);
+    assert.equal(version.status, 0, version.stderr);
+    const identity = JSON.parse(version.stdout);
+    for (const key of Object.keys(pin)) {
+        assert.equal(manifest[key], pin[key], 'manifest ' + key);
+        assert.equal(identity[key], pin[key], 'executable ' + key);
+    }
+    console.log('[installed] bundled server:', server, JSON.stringify(identity));
+
+    const api = await extension.activate();
+    const client = await until(() => {
+        const current = api.getClient();
+        return current?.isRunning() && current.initializeResult ? current : null;
+    }, 'installed language client initialize');
+
+    const workspace = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const document = await vscode.workspace.openTextDocument(path.join(workspace, 'window-initializer.cvl'));
+    await vscode.window.showTextDocument(document);
+    assert.equal(document.languageId, 'cvolo');
+
+    // Check the normal editor provider path, not just a raw protocol connection.
+    const local = document.getText().indexOf('windo');
+    assert.ok(local >= 0);
+    await until(async () => {
+        const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider',
+            document.uri, document.positionAt(local + 1));
+        return (hovers || []).some(hover => hover.contents.some(content =>
+            (typeof content === 'string' ? content : content.value || '').includes('Window windo')));
+    }, 'hover for typed local in installed extension');
+
+    const tokens = await until(async () => {
+        const result = await client.sendRequest('textDocument/semanticTokens/full', {
+            textDocument: { uri: document.uri.toString() }
+        });
+        return result?.data?.length > 0 ? result : null;
+    }, 'non-empty semantic tokens');
+    assert.equal(tokens.data.length % 5, 0);
+
+    // Reuse the established editor-host contract against the installed extension.
+    // It exercises completion, signature help, typing, and semantic highlighting.
+    await require('../suite/index').run();
+}
+
+module.exports = { run };
