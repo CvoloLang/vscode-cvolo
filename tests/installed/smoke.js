@@ -103,6 +103,7 @@ async function run() {
     // It exercises completion, signature help, typing, and semantic highlighting.
     await require('../suite/index').run();
     await require('./editor-recovery').run(api);
+    await require('./large-project').run(api);
 }
 
 module.exports = { run };

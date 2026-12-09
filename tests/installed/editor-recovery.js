@@ -168,4 +168,4 @@ async function run(api) {
     }
 }
 
-module.exports = { run };
+module.exports = { run, until, replace, positionOf, definitions, expectHelper, expectConsole };

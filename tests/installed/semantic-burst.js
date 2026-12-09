@@ -76,19 +76,23 @@ async function measureRequest(client, method, params, hasResult) {
     return { method, ms: performance.now() - started, outcome, error, value };
 }
 
-async function measureSemanticBurst(client, main, helper, replace, positionOf) {
-    const position = positionOf(main, 'ParityValue');
+async function measureSemanticBurst(client, main, helper, replace, positionOf, {
+    rounds = ROUNDS,
+    workload = 'cross-file-semantic-burst',
+    editRound = round => replace(helper, '\n'.repeat(round + 6) + 'int ParityValue() { return ' + (round + 7) + '; }\n'),
+    afterRound,
+    metadata = {}
+} = {}) {
     const textDocument = { uri: main.uri.toString() };
-    const at = { textDocument, position: { line: position.line, character: position.character } };
     const operations = [
         {
             method: 'textDocument/definition',
-            params: at,
+            positionRequired: true,
             hasResult: result => Array.isArray(result) ? result.length > 0 : !!result?.uri
         },
         {
             method: 'textDocument/hover',
-            params: at,
+            positionRequired: true,
             hasResult: result => !!result?.contents
         },
         {
@@ -99,30 +103,47 @@ async function measureSemanticBurst(client, main, helper, replace, positionOf) {
     ];
     const samples = [];
     const editMs = [];
+    const recoveryMs = [];
     const burstStarted = performance.now();
-    const dispatch = () => operations.map(operation =>
-        measureRequest(client, operation.method, operation.params, operation.hasResult));
+    const dispatch = () => {
+        // An import edit can move the identifier. Use the actual current editor
+        // position for each batch, not the position of the previous revision.
+        const position = positionOf(main, 'ParityValue');
+        const at = { textDocument, position: { line: position.line, character: position.character } };
+        return operations.map(operation =>
+            measureRequest(client, operation.method, operation.positionRequired ? at : operation.params, operation.hasResult));
+    };
 
     // Requests on both sides of an editor change may legitimately become stale.
     // Do not confuse a quick cancellation with a successful semantic result.
-    for (let round = 1; round <= ROUNDS; round++) {
+    for (let round = 1; round <= rounds; round++) {
         const before = dispatch();
         const editStarted = performance.now();
-        await replace(helper, '\n'.repeat(round + 6) + 'int ParityValue() { return ' + (round + 7) + '; }\n');
+        await editRound(round);
         editMs.push(performance.now() - editStarted);
         const after = dispatch();
         samples.push(...await Promise.all([...before, ...after]));
         if (samples.some(sample => sample.outcome === 'error')) break;
+
+        if (afterRound) {
+            const recoveryStarted = performance.now();
+            await afterRound(round);
+            recoveryMs.push(performance.now() - recoveryStarted);
+        }
     }
 
     const report = {
         schemaVersion: 1,
-        workload: 'cross-file-semantic-burst',
-        configuredRounds: ROUNDS,
+        workload,
+        ...metadata,
+        configuredRounds: rounds,
         completedRounds: editMs.length,
         platform: process.platform,
         totalMs: Math.round(performance.now() - burstStarted),
         editsMs: { p50: percentile(editMs, 0.5), p95: percentile(editMs, 0.95), max: percentile(editMs, 1) },
+        ...(afterRound ? {
+            recoveryMs: { p50: percentile(recoveryMs, 0.5), p95: percentile(recoveryMs, 0.95), max: percentile(recoveryMs, 1) }
+        } : {}),
         requests: Object.fromEntries(operations.map(operation => [
             operation.method,
             summarize(samples.filter(sample => sample.method === operation.method))
@@ -131,7 +152,7 @@ async function measureSemanticBurst(client, main, helper, replace, positionOf) {
     };
     console.log('[installed:performance] ' + JSON.stringify(report));
     assert.deepEqual(report.errors, [], 'semantic burst must not produce unexpected RPC errors');
-    assert.equal(samples.length, ROUNDS * operations.length * 2);
+    assert.equal(samples.length, rounds * operations.length * 2);
     assert.equal(client.isRunning(), true);
 
     // Recheck all providers against a settled generation. The caller separately
