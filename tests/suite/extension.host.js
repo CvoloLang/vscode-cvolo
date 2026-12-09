@@ -16,8 +16,16 @@ const path = require('node:path');
 const vscode = require('vscode');
 
 const EXTENSION_ID = 'cvololang.cvolo-language';
-const root = path.resolve(__dirname, '..', '..');
-const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+// The same host suite runs against the immutable published control as well
+// as the development extension and the candidate VSIX. Only the latter two
+// must expose the newly added command.
+const publishedControl = Boolean(process.env.CVOLO_INSTALLED_EXTENSIONS_DIR) && !process.env.CVOLO_E2E_LSP_COMMIT;
+const expectedContributions = [
+    'cvolo.openDiagnosticLog',
+    'cvolo.restartLanguageServer',
+    ...(publishedControl ? [] : ['cvolo.retryPackageAnalysis']),
+    'cvolo.showTypeLayout'
+];
 
 function delay(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -92,14 +100,16 @@ suite('Cvolo extension host contract', () => {
 
     test('registers the restart, package retry, layout, anchored-lens and diagnostic-log commands', async () => {
         const commands = await vscode.commands.getCommands(true);
-        for (const id of ['cvolo.restartLanguageServer', 'cvolo.retryPackageAnalysis', 'cvolo.showTypeLayout', 'cvolo.executeAnchoredLens', 'cvolo.openDiagnosticLog']) {
+        for (const id of [...expectedContributions, 'cvolo.executeAnchoredLens']) {
             assert.ok(commands.includes(id), `command ${id} must be registered in the host`);
         }
     });
 
     test('contributes only the restart, package retry, layout and diagnostic-log commands, never the legacy references command', () => {
-        const contributed = (packageJson.contributes.commands || []).map(entry => entry.command).sort();
-        assert.deepEqual(contributed, ['cvolo.openDiagnosticLog', 'cvolo.restartLanguageServer', 'cvolo.retryPackageAnalysis', 'cvolo.showTypeLayout']);
+        const extension = vscode.extensions.getExtension(EXTENSION_ID);
+        assert.ok(extension);
+        const contributed = (extension.packageJSON.contributes.commands || []).map(entry => entry.command).sort();
+        assert.deepEqual(contributed, expectedContributions);
         assert.ok(!contributed.includes('cvolo.showReferences'),
             'cvolo.showReferences must never be a palette command');
     });
