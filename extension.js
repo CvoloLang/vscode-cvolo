@@ -366,6 +366,18 @@ async function activate(context) {
   // The extension owns the watcher across language-client restarts.
   const packageLockWatcher = vscode.workspace.createFileSystemWatcher('**/cvolo.lock.json');
   context.subscriptions.push(packageLockWatcher);
+  // Observe the file event separately from language-client delivery so a
+  // missed refresh can be distinguished from a rejected server notification.
+  const logLockEvent = (kind, uri) => {
+    if (vscode.workspace.getConfiguration('cvolo').get('debug.logging') === 'on') {
+      outputChannel?.appendLine('[client][package-lock] ' + kind + ' ' + uri.toString());
+    }
+  };
+  context.subscriptions.push(
+    packageLockWatcher.onDidCreate(uri => logLockEvent('create', uri)),
+    packageLockWatcher.onDidChange(uri => logLockEvent('change', uri)),
+    packageLockWatcher.onDidDelete(uri => logLockEvent('delete', uri))
+  );
 
   lifecycle = new LifecycleController({
     startClient: () => createAndStartClient(context, packageLockWatcher),

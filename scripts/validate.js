@@ -448,6 +448,10 @@ if (contributedCommands.some(command => command.command === 'cvolo.showReference
 }
 
 const paletteEntries = pkg.contributes?.menus?.commandPalette ?? [];
+if (!paletteEntries.some(entry => entry.command === 'cvolo.retryPackageAnalysis' && entry.when === 'editorLangId == cvolo')) {
+  fail('cvolo.retryPackageAnalysis must be available for Cvolo editors');
+}
+
 if (!paletteEntries.some(entry => entry.command === 'cvolo.showTypeLayout' && entry.when === 'editorLangId == cvolo')) {
   fail('cvolo.showTypeLayout must be available in the command palette for Cvolo editors');
 }
@@ -460,7 +464,7 @@ if (!contextEntries.some(entry => entry.command === 'cvolo.showTypeLayout' && en
   fail('cvolo.showTypeLayout must be offered from the Cvolo editor context menu');
 }
 
-if (!/synchronize:\s*\{\s*configurationSection:\s*'cvolo'\s*\}/s.test(extensionSource)) {
+if (!/synchronize:\s*\{[^}]*\bconfigurationSection:\s*'cvolo'\s*(?:,|\})/s.test(extensionSource)) {
   fail('the LanguageClient must synchronize the cvolo configuration section so decoration settings need no restart');
 }
 if (!extensionSource.includes("registerEditorIntelligence(context")) {
