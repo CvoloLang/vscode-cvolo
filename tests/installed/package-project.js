@@ -42,7 +42,7 @@ function fileHash(file) {
     return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-async function run(api, obsolete = false) {
+async function run(api, obsolete = false, compatiblePackage = null) {
     // Restore uses the compiler's real user package cache. Only run in ephemeral
     // CI, with a unique package ID per fixture; never modify a developer's cache.
     assert.equal(process.env.CI, 'true', 'package acceptance requires an ephemeral CI runner');
@@ -58,7 +58,8 @@ async function run(api, obsolete = false) {
     fs.mkdirSync(localFeed);
     fs.copyFileSync(path.join(feed, fixture.Archive), path.join(localFeed, fixture.Archive));
 
-    fs.writeFileSync(path.join(consumer, 'Consumer.cvlproj'), [
+    const projectPath = path.join(consumer, 'Consumer.cvlproj');
+    fs.writeFileSync(projectPath, [
         '<Project Sdk="Cvolo.Sdk">',
         '  <PropertyGroup>',
         '    <PackageId>ParityConsumer</PackageId>',
@@ -150,6 +151,42 @@ async function run(api, obsolete = false) {
             assert.equal(fs.readFileSync(mainPath, 'utf8'), source);
             assert.equal(api.getClient(), client);
             assert.equal(client.isRunning(), true);
+
+            // Simulate a completed package update with a verified cached archive
+            // and the lock from the independently restored compatible consumer.
+            // Keep the editor overlay open; only the lock watcher should trigger
+            // the generation change (no source edit, restart or direct RPC).
+            assert.ok(compatiblePackage);
+            assert.notEqual(compatiblePackage.fixture.PackageId, fixture.PackageId);
+            fs.copyFileSync(compatiblePackage.archivePath, path.join(localFeed, compatiblePackage.fixture.Archive));
+            const updatedManifest = fs.readFileSync(projectPath, 'utf8')
+                .replace(fixture.PackageId, compatiblePackage.fixture.PackageId);
+            fs.writeFileSync(projectPath, updatedManifest);
+            fs.writeFileSync(lockPath, compatiblePackage.lockText);
+
+            const recoveredTarget = await packageDefinition(main, 'PackageValue', 'Api.cvl');
+            assert.ok(recoveredTarget.uri.fsPath.toLowerCase().includes(compatiblePackage.fixture.PackageId.toLowerCase()));
+            await until(() => vscode.languages.getDiagnostics(main.uri)
+                .every(item => item.severity !== vscode.DiagnosticSeverity.Error), 'package update must clear errors');
+            const declaration = main.positionAt(edited.indexOf('LocalValue('));
+            const call = main.positionAt(edited.lastIndexOf('LocalValue(') + 1);
+            await until(async () => {
+                const lenses = await vscode.commands.executeCommand('vscode.executeCodeLensProvider', main.uri);
+                return (lenses || []).some(lens => lens.range.start.line === declaration.line
+                    && lens.command?.title === '1 reference');
+            }, 'recovered reference count must not be partial');
+            await until(async () => {
+                const rename = await client.sendRequest('textDocument/prepareRename', {
+                    textDocument: { uri: main.uri.toString() },
+                    position: { line: call.line, character: call.character }
+                });
+                return rename?.placeholder === 'LocalValue';
+            }, 'rename preparation must recover after package update');
+
+            assert.equal(main.getText(), edited, 'dependency refresh must preserve unsaved source');
+            assert.equal(fs.readFileSync(mainPath, 'utf8'), source);
+            assert.equal(api.getClient(), client, 'dependency refresh must not restart the client');
+            assert.equal(client.isRunning(), true);
             await replace(main, source);
             assert.equal(await main.save(), true);
 
@@ -158,8 +195,8 @@ async function run(api, obsolete = false) {
             await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
             await client.sendNotification('textDocument/didClose', { textDocument: { uri: main.uri.toString() } });
             await until(() => vscode.languages.getDiagnostics(main.uri).length === 0,
-                'didClose must clear the partial project diagnostic');
-            console.log('[installed:package:obsolete] partial navigation and actionable diagnostic for ' + fixture.PackageId);
+                'didClose must clear the project diagnostics');
+            console.log('[installed:package:obsolete] partial navigation, actionable diagnostic and lock recovery for ' + fixture.PackageId);
             return;
         }
 
@@ -212,6 +249,7 @@ async function run(api, obsolete = false) {
     await vscode.window.showTextDocument(packageDocument);
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
     console.log('[installed:package] restore, extracted source navigation, consumer overlay and closure refresh passed');
+    return { fixture, archivePath: path.join(feed, fixture.Archive), lockText: fs.readFileSync(lockPath, 'utf8') };
 }
 
 module.exports = { run };

@@ -121,11 +121,15 @@ async function run() {
     if (candidate) await require('./declaration-recovery').run(api);
     await require('./editor-recovery').run(api);
     await require('./large-project').run(api);
-    if (process.env.CVOLO_E2E_OBSOLETE_PACKAGE_FEED) {
-        await require('./package-project').run(api, true);
-    }
+    // Install the compatible package through the normal restore path first.
+    // The obsolete project can then update to an already verified cached package.
+    let compatiblePackage;
     if (process.env.CVOLO_E2E_PACKAGE_FEED) {
-        await require('./package-project').run(api);
+        compatiblePackage = await require('./package-project').run(api);
+    }
+    if (process.env.CVOLO_E2E_OBSOLETE_PACKAGE_FEED) {
+        assert.ok(compatiblePackage, 'recovery requires a compatible package fixture');
+        await require('./package-project').run(api, true, compatiblePackage);
     }
 
     if (diagnostics) {

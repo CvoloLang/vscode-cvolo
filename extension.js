@@ -135,7 +135,7 @@ class CvoloLanguageClient extends LanguageClient {
   }
 }
 
-async function createAndStartClient(context) {
+async function createAndStartClient(context, packageLockWatcher) {
   let resolved;
   try {
     resolved = resolveServerCommand({
@@ -252,7 +252,8 @@ async function createAndStartClient(context) {
       }
     },
     synchronize: {
-      configurationSection: 'cvolo'
+      configurationSection: 'cvolo',
+      fileEvents: packageLockWatcher
     },
     connectionOptions: {
       maxRestartCount: 0
@@ -335,8 +336,13 @@ async function activate(context) {
     log: message => outputChannel?.appendLine(`[client] ${message}`)
   });
 
+  // Watch only dependency lock files, not every source or cache artifact.
+  // The extension owns the watcher across language-client restarts.
+  const packageLockWatcher = vscode.workspace.createFileSystemWatcher('**/cvolo.lock.json');
+  context.subscriptions.push(packageLockWatcher);
+
   lifecycle = new LifecycleController({
-    startClient: () => createAndStartClient(context),
+    startClient: () => createAndStartClient(context, packageLockWatcher),
     stopClient,
     onError: (reason, error) => {
       outputChannel?.appendLine(`[client] lifecycle operation failed (${reason}): ${formatError(error)}`);
