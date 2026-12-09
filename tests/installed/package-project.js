@@ -71,7 +71,9 @@ async function run(api, obsolete = false) {
         '</Project>'
     ].join('\n'));
     const mainPath = path.join(consumer, 'Main.cvl');
-    const source = 'using ParityPackage;\n\nint Main()\n{\n    return ParityPackage.PackageValue(41);\n}\n';
+    const source = obsolete
+        ? 'using ParityPackage;\n\nint LocalValue()\n{\n    return 42;\n}\n\nint Main()\n{\n    val local = LocalValue();\n    return local + ParityPackage.PackageValue(41);\n}\n'
+        : 'using ParityPackage;\n\nint Main()\n{\n    return ParityPackage.PackageValue(41);\n}\n';
     fs.writeFileSync(mainPath, source);
 
     const client = api.getClient();
@@ -94,7 +96,7 @@ async function run(api, obsolete = false) {
         console.log('[installed:package] package cached');
 
         if (obsolete) {
-            const diagnostic = await until(() => {
+            const expectPackageDiagnostic = () => until(() => {
                 const errors = vscode.languages.getDiagnostics(main.uri)
                     .filter(item => item.severity === vscode.DiagnosticSeverity.Error);
                 const error = errors.find(item => {
@@ -103,16 +105,61 @@ async function run(api, obsolete = false) {
                 });
                 return error || null;
             }, 'incompatible package must appear in Problems');
+            const diagnostic = await expectPackageDiagnostic();
             assert.ok(diagnostic.message.includes(fixture.PackageId + '@' + fixture.Version));
             assert.ok(diagnostic.message.includes(fixture.ApiFormat));
             assert.ok(diagnostic.message.includes("expected 'cvolo.package-api.v7'"));
-            assert.ok(diagnostic.message.includes('Semantic features are unavailable'));
+            assert.ok(diagnostic.message.includes('Partial semantic analysis'));
             assert.deepEqual(packageState(consumer, fixture).extractedFiles, []);
+
+            async function expectLocalNavigation(text) {
+                const call = main.positionAt(text.lastIndexOf('LocalValue(') + 1);
+                const declaration = main.positionAt(text.indexOf('LocalValue('));
+                await until(async () => {
+                    const results = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', main.uri, call);
+                    return (results || []).some(result =>
+                        (result.targetUri || result.uri).toString() === main.uri.toString()
+                        && (result.targetSelectionRange || result.range).start.isEqual(declaration));
+                }, 'local F12 in partial analysis');
+                await until(async () => {
+                    const results = await vscode.commands.executeCommand('vscode.executeReferenceProvider', main.uri, call);
+                    return (results || []).length === 2 && results.every(result => result.uri.toString() === main.uri.toString())
+                        && results.some(result => result.range.start.isEqual(declaration))
+                        && results.some(result => result.range.start.isEqual(main.positionAt(text.lastIndexOf('LocalValue('))));
+                }, 'local references in partial analysis');
+                await until(async () => {
+                    const lenses = await vscode.commands.executeCommand('vscode.executeCodeLensProvider', main.uri);
+                    return (lenses || []).some(lens => lens.range.start.line === declaration.line
+                        && lens.command?.title === '1 reference (partial)');
+                }, 'partial reference count must be labeled');
+                const packageTargets = await definitions(main, 'PackageValue');
+                assert.deepEqual(packageTargets, [], 'incompatible package must not contribute definitions');
+                const rename = await client.sendRequest('textDocument/prepareRename', {
+                    textDocument: { uri: main.uri.toString() },
+                    position: { line: call.line, character: call.character }
+                });
+                assert.equal(rename, null, 'rename preparation must be disabled in partial analysis');
+            }
+
+            await expectLocalNavigation(source);
+            const edited = '\n' + source;
+            await replace(main, edited);
+            await expectLocalNavigation(edited);
+            const afterEdit = await expectPackageDiagnostic();
+            assert.equal(afterEdit.message, diagnostic.message);
+            assert.equal(fs.readFileSync(mainPath, 'utf8'), source);
+            assert.equal(api.getClient(), client);
             assert.equal(client.isRunning(), true);
+            await replace(main, source);
+            assert.equal(await main.save(), true);
+
+            // Closing a tab may leave its TextDocument cached by VS Code. Test
+            // the server's actual didClose contract rather than that cache's timing.
             await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await client.sendNotification('textDocument/didClose', { textDocument: { uri: main.uri.toString() } });
             await until(() => vscode.languages.getDiagnostics(main.uri).length === 0,
-                'closing rejected document must clear its diagnostic');
-            console.log('[installed:package:obsolete] rejected ' + fixture.PackageId + ' with actionable diagnostic');
+                'didClose must clear the partial project diagnostic');
+            console.log('[installed:package:obsolete] partial navigation and actionable diagnostic for ' + fixture.PackageId);
             return;
         }
 
