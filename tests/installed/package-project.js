@@ -96,13 +96,18 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
         await until(() => fs.existsSync(lockPath), 'real package restore must write cvolo.lock.json');
         console.log('[installed:package] lock created for ' + fixture.PackageId);
 
-        // Lock creation precedes installation; verify the real cache and extraction
-        // separately so a restore failure cannot masquerade as a navigation timeout.
-        await until(() => {
+        // The candidate publishes its lock only after successful installation.
+        // Keep the independent cache wait for the older immutable VSIX, which
+        // can publish its lock before installing the package.
+        const isPackageCached = () => {
             const state = packageState(consumer, fixture);
             return state.cachedFiles.includes('.metadata.json')
                 && state.cachedFiles.includes(fixture.PackageId + '.cvlib');
-        }, 'signed package must be installed in the user package cache');
+        };
+        if (process.env.CVOLO_E2E_LSP_COMMIT) {
+            assert.ok(isPackageCached(), 'candidate lock must not be published before the signed package is installed');
+        }
+        await until(isPackageCached, 'signed package must be installed in the user package cache');
         console.log('[installed:package] package cached');
 
         if (obsolete) {
