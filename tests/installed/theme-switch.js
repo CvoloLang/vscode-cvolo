@@ -83,7 +83,9 @@ async function run(api) {
     try {
         for (const [theme, kind] of themes) {
             await config.update('colorTheme', theme, vscode.ConfigurationTarget.Global);
-            await until(() => config.get('colorTheme') === theme && vscode.window.activeColorTheme.kind === kind,
+            // WorkspaceConfiguration.get reads the snapshot captured by getConfiguration.
+            await until(() => vscode.workspace.getConfiguration('workbench').get('colorTheme') === theme
+                && vscode.window.activeColorTheme.kind === kind,
                 'activate colour theme ' + theme);
             assert.equal(editorConfig().get('semanticHighlighting.enabled'), true,
                 'effective semantic highlighting must stay enabled in ' + theme);
