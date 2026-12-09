@@ -161,3 +161,22 @@ jobs:
           else
             node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"
           fi
+      - name: Isolate libsodium native dependency on Linux
+        if: failure() && runner.os == 'Linux' && steps.production.outcome == 'failure'
+        env:
+          CVOLO_E2E_SODIUM_PROBE: '1'
+        run: |
+          set -euo pipefail
+          # Use only the exact native asset restored by the independently verified
+          # fixture producer, not a distribution package or the full producer output.
+          native="$(find tests/package-fixture/bin/Release/net10.0/runtimes/linux-x64/native -maxdepth 1 -type f -name 'libsodium.so*' -print -quit)"
+          test -n "$native"
+          native="$(realpath "$native")"
+          probe="$(mktemp -d)"
+          trap 'rm -rf "$probe"' EXIT
+          cp "$native" "$probe/"
+          sha256sum "$probe/"*
+          ldd "$native"
+          echo "[sodium-probe] isolated native dependency: $(basename "$native")"
+          export LD_LIBRARY_PATH="$probe${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          xvfb-run -a node tests/runInstalled.js "../candidate-artifacts/candidate-${{ matrix.target }}.vsix"

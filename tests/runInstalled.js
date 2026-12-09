@@ -64,6 +64,10 @@ async function main() {
                 CVOLO_INSTALLED_EXTENSIONS_DIR: extensionsDir,
                 CVOLO_INSTALLED_GENERATED_WORKSPACE: generatedWorkspace,
                 CVOLO_E2E_DIAGNOSTICS: diagnostics ? '1' : '0',
+                ...(process.env.CVOLO_E2E_SODIUM_PROBE === '1' ? {
+                    CVOLO_E2E_SODIUM_PROBE: '1',
+                    LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH
+                } : {}),
                 ...(process.env.CVOLO_E2E_PACKAGE_FEED ? {
                     CVOLO_E2E_PACKAGE_FEED: path.resolve(process.env.CVOLO_E2E_PACKAGE_FEED)
                 } : {}),

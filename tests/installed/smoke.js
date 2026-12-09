@@ -68,6 +68,13 @@ async function run() {
         assert.equal(source.runtimeVersion, '10.0.13');
     }
     console.log('[installed] bundled server:', server, JSON.stringify(identity));
+    if (process.env.CVOLO_E2E_PACKAGE_FEED) {
+        const nativeFiles = manifest.files.filter(file => /sodium|blake3/i.test(file.path || ''));
+        console.log('[installed:package:native] ' + JSON.stringify({
+            probe: process.env.CVOLO_E2E_SODIUM_PROBE === '1',
+            files: nativeFiles
+        }));
+    }
 
     const api = await extension.activate();
     const client = await until(() => {
