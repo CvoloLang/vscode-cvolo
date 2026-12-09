@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const os = require('node:os');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTests } = require('@vscode/test-electron');
@@ -20,6 +21,8 @@ async function main() {
     const userDataDir = path.join(root, 'user-data');
     const workspace = path.join(__dirname, 'fixtures', 'workspace');
     const harness = path.join(root, 'harness');
+    const extractionDir = path.join(root, 'dotnet-bundle');
+    const expectBundledSodium = process.env.CVOLO_E2E_EXPECT_BUNDLED_SODIUM === '1';
     const profileArgs = ['--extensions-dir=' + extensionsDir, '--user-data-dir=' + userDataDir];
     const diagnostics = process.env.CVOLO_E2E_DIAGNOSTICS === '1';
     let generatedWorkspace;
@@ -63,6 +66,12 @@ async function main() {
             extensionTestsEnv: {
                 CVOLO_INSTALLED_EXTENSIONS_DIR: extensionsDir,
                 CVOLO_INSTALLED_GENERATED_WORKSPACE: generatedWorkspace,
+                ...(expectBundledSodium ? {
+                    DOTNET_BUNDLE_EXTRACT_BASE_DIR: extractionDir,
+                    // Do not allow the earlier diagnostic probe or an external
+                    // native search path to make the fixed candidate pass.
+                    LD_LIBRARY_PATH: ''
+                } : {}),
                 CVOLO_E2E_DIAGNOSTICS: diagnostics ? '1' : '0',
                 ...(process.env.CVOLO_E2E_SODIUM_PROBE === '1' ? {
                     CVOLO_E2E_SODIUM_PROBE: '1',
@@ -76,6 +85,7 @@ async function main() {
                 } : {})
             }
         });
+        if (expectBundledSodium) assertBundledSodium(extractionDir);
         if (diagnostics && process.env.CVOLO_E2E_LSP_COMMIT) reportServerMetrics(userDataDir);
     } catch (error) {
         // The normal production run can still emit incident logs. Keep the
@@ -98,6 +108,33 @@ async function main() {
             await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
         }
     }
+}
+
+function assertBundledSodium(extractionDir) {
+    const rid = process.platform === 'win32' ? 'win-x64' : 'linux-x64';
+    const name = process.platform === 'win32' ? 'libsodium.dll' : 'libsodium.so';
+    const reference = path.join(__dirname, 'package-fixture', 'bin', 'Release', 'net10.0',
+        'runtimes', rid, 'native', name);
+    const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    const expected = hash(reference);
+    assert.ok(fs.existsSync(extractionDir), 'single-file host must use its isolated extraction directory');
+
+    function findNativeFiles(directory) {
+        return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+            const file = path.join(directory, entry.name);
+            if (entry.isDirectory()) return findNativeFiles(file);
+            return entry.isFile() && entry.name === name ? [file] : [];
+        });
+    }
+
+    const files = findNativeFiles(extractionDir);
+    assert.ok(files.length > 0, 'single-file server must extract the bundled native library');
+    for (const file of files) {
+        assert.equal(hash(file), expected, 'embedded libsodium must match the pinned NuGet native asset');
+    }
+    console.log('[installed:package:embedded-native] ' + JSON.stringify({
+        rid, name, sha256: expected, extractedCopies: files.length
+    }));
 }
 
 function reportFailureLogs(userDataDir) {

@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: ab4ea480c1508eba9367e6ffea8c62cbb452a878
+  CVOLO_E2E_LSP_COMMIT: 7bd4cb4a89e8a62511b920df8a42150493c1b18f
+  CVOLO_E2E_EXPECT_BUNDLED_SODIUM: '1'
 
 jobs:
   candidate:
@@ -39,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: ab4ea480c1508eba9367e6ffea8c62cbb452a878
+          ref: 7bd4cb4a89e8a62511b920df8a42150493c1b18f
           path: lsp
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -161,22 +162,3 @@ jobs:
           else
             node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"
           fi
-      - name: Isolate libsodium native dependency on Linux
-        if: failure() && runner.os == 'Linux' && steps.production.outcome == 'failure'
-        env:
-          CVOLO_E2E_SODIUM_PROBE: '1'
-        run: |
-          set -euo pipefail
-          # Use only the exact native asset restored by the independently verified
-          # fixture producer, not a distribution package or the full producer output.
-          native="$(find tests/package-fixture/bin/Release/net10.0/runtimes/linux-x64/native -maxdepth 1 -type f -name 'libsodium.so*' -print -quit)"
-          test -n "$native"
-          native="$(realpath "$native")"
-          probe="$(mktemp -d)"
-          trap 'rm -rf "$probe"' EXIT
-          cp "$native" "$probe/"
-          sha256sum "$probe/"*
-          ldd "$native"
-          echo "[sodium-probe] isolated native dependency: $(basename "$native")"
-          export LD_LIBRARY_PATH="$probe${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          xvfb-run -a node tests/runInstalled.js "../candidate-artifacts/candidate-${{ matrix.target }}.vsix"
