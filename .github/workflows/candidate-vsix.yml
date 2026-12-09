@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: 7bd4cb4a89e8a62511b920df8a42150493c1b18f
+  CVOLO_E2E_LSP_COMMIT: 0ef2c34c4e581ee51f0e6b480de1a28a6441c541
   CVOLO_E2E_EXPECT_BUNDLED_SODIUM: '1'
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: 7bd4cb4a89e8a62511b920df8a42150493c1b18f
+          ref: 0ef2c34c4e581ee51f0e6b480de1a28a6441c541
           path: lsp
           persist-credentials: false
       - uses: actions/setup-node@v4
