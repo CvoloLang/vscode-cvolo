@@ -5,9 +5,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const Mocha = require('mocha');
 
 async function run() {
+    const { default: Mocha } = await import('mocha');
     const mocha = new Mocha({ ui: 'tdd', color: true, timeout: 60000 });
 
     for (const file of fs.readdirSync(__dirname)) {
