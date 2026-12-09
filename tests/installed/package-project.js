@@ -206,13 +206,22 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
                 assert.deepEqual(fs.readFileSync(lockPath), lockBeforeRetry, 'manual retry must not rewrite the lock');
             } else {
                 fs.writeFileSync(projectPath, updatedManifest);
-                fs.writeFileSync(lockPath, compatiblePackage.lockText);
+                const stagedLock = lockPath + '.' + crypto.randomUUID() + '.tmp';
+                try {
+                    fs.writeFileSync(stagedLock, compatiblePackage.lockText);
+                    fs.renameSync(stagedLock, lockPath);
+                } finally {
+                    fs.rmSync(stagedLock, { force: true });
+                }
             }
 
+            // Require proactive recovery, not a graph rebuilt incidentally by
+            // a navigation request or another source edit. The host watcher
+            // and server reconciliation may both deliver the lock change.
+            await until(() => vscode.languages.getDiagnostics(main.uri)
+                .every(item => item.severity !== vscode.DiagnosticSeverity.Error), 'package update must clear errors without another semantic request');
             const recoveredTarget = await packageDefinition(main, 'PackageValue', 'Api.cvl');
             assert.ok(recoveredTarget.uri.fsPath.toLowerCase().includes(compatiblePackage.fixture.PackageId.toLowerCase()));
-            await until(() => vscode.languages.getDiagnostics(main.uri)
-                .every(item => item.severity !== vscode.DiagnosticSeverity.Error), 'package update must clear errors');
             const declaration = main.positionAt(edited.indexOf('LocalValue('));
             const call = main.positionAt(edited.lastIndexOf('LocalValue(') + 1);
             await until(async () => {
