@@ -158,6 +158,20 @@ jobs:
           try {
             dotnet run -c Release "-p:ToolingDir=$published" -- "$obsoleteFeed"
             if ($LASTEXITCODE -ne 0) { throw "Obsolete fixture producer failed: $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+
+          # The published fixture has its own pinned .NET 10 global.json.
+          # Stage only the generator sources in a separate directory for .NET 11,
+          # leaving the published output (including the native reference) untouched.
+          $candidateFixture = Join-Path $env:RUNNER_TEMP 'cvolo-candidate-fixture'
+          New-Item -ItemType Directory -Path $candidateFixture | Out-Null
+          Copy-Item tests/package-fixture/Program.cs, tests/package-fixture/PackageFixture.csproj -Destination $candidateFixture
+          Copy-Item ../lsp/global.json -Destination $candidateFixture
+          Push-Location $candidateFixture
+          try {
+            if ((& dotnet --version).Trim() -ne '11.0.101') { throw 'Unexpected candidate fixture SDK' }
             dotnet run -c Release "-p:FixtureTargetFramework=net11.0" "-p:ToolingDir=$candidate" -- "$feed"
             if ($LASTEXITCODE -ne 0) { throw "Compatible fixture producer failed: $LASTEXITCODE" }
           } finally {
