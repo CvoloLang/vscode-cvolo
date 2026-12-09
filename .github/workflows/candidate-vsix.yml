@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: fb4059d4188a1f5ee283dec6f4d7e45c863a1a7c
-  CVOLO_E2E_TOOLING_COMMIT: 7516794cfc987d1f23b5800c79aef63799d01653
+  CVOLO_E2E_LSP_COMMIT: c02ecfa2b103d96f223f0b70b9871bb9f04fea09
+  CVOLO_E2E_TOOLING_COMMIT: fa2800667bafc4944fe106d6868241db134a0c05
   CVOLO_E2E_TARGET_FRAMEWORK: net11.0
   CVOLO_E2E_RUNTIME_VERSION: '11.0.1'
   CVOLO_E2E_EXPECT_BUNDLED_SODIUM: '1'
@@ -43,13 +43,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: fb4059d4188a1f5ee283dec6f4d7e45c863a1a7c
+          ref: c02ecfa2b103d96f223f0b70b9871bb9f04fea09
           path: lsp
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: IgorShaposhnikov/Cvolo
-          ref: 7516794cfc987d1f23b5800c79aef63799d01653
+          ref: fa2800667bafc4944fe106d6868241db134a0c05
           path: lsp/.dev-compiler
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -73,8 +73,8 @@ jobs:
           # Use the same SDK/runtime as the verified .NET 11 LSP candidate.
           test "$(dotnet --version)" = "11.0.101"
           dotnet --info
-      # The fixture producer deliberately stays on published Tooling, so the
-      # new candidate must still verify packages produced by the old release.
+      # Keep an independent old producer for the incompatible-package control.
+      # The positive fixture below uses the candidate's current API revision.
       - name: Fetch published Tooling for independent package fixture
         working-directory: lsp
         run: |
@@ -146,20 +146,25 @@ jobs:
           path: candidate-artifacts/*.vsix
           if-no-files-found: error
           retention-days: 7
-      - name: Create signed source-only package fixture
+      - name: Create signed compatible and obsolete source-only package fixtures
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tooling = (Resolve-Path '../lsp/artifacts/tooling/0.0.21.2').Path
+          $published = (Resolve-Path '../lsp/artifacts/tooling/0.0.21.2').Path
+          $candidate = (Resolve-Path '../lsp/artifacts/tooling/development-pinned').Path
+          $obsoleteFeed = Join-Path $env:RUNNER_TEMP 'cvolo-obsolete-feed'
           $feed = Join-Path $env:RUNNER_TEMP 'cvolo-parity-feed'
           Push-Location tests/package-fixture
           try {
-            dotnet run -c Release "-p:ToolingDir=$tooling" -- "$feed"
-            if ($LASTEXITCODE -ne 0) { throw "Package fixture producer failed: $LASTEXITCODE" }
+            dotnet run -c Release "-p:ToolingDir=$published" -- "$obsoleteFeed"
+            if ($LASTEXITCODE -ne 0) { throw "Obsolete fixture producer failed: $LASTEXITCODE" }
+            dotnet run -c Release "-p:FixtureTargetFramework=net11.0" "-p:ToolingDir=$candidate" -- "$feed"
+            if ($LASTEXITCODE -ne 0) { throw "Compatible fixture producer failed: $LASTEXITCODE" }
           } finally {
             Pop-Location
           }
           "CVOLO_E2E_PACKAGE_FEED=$feed" >> $env:GITHUB_ENV
+          "CVOLO_E2E_OBSOLETE_PACKAGE_FEED=$obsoleteFeed" >> $env:GITHUB_ENV
       - name: Install Linux display dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libgbm1 libnss3

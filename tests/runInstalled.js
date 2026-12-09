@@ -80,6 +80,9 @@ async function main() {
                 ...(process.env.CVOLO_E2E_PACKAGE_FEED ? {
                     CVOLO_E2E_PACKAGE_FEED: path.resolve(process.env.CVOLO_E2E_PACKAGE_FEED)
                 } : {}),
+                ...(process.env.CVOLO_E2E_OBSOLETE_PACKAGE_FEED ? {
+                    CVOLO_E2E_OBSOLETE_PACKAGE_FEED: path.resolve(process.env.CVOLO_E2E_OBSOLETE_PACKAGE_FEED)
+                } : {}),
                 ...(process.env.CVOLO_E2E_LSP_COMMIT ? {
                     CVOLO_E2E_LSP_COMMIT: process.env.CVOLO_E2E_LSP_COMMIT,
                     CVOLO_E2E_TOOLING_COMMIT: process.env.CVOLO_E2E_TOOLING_COMMIT,

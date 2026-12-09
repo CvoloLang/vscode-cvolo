@@ -121,6 +121,9 @@ async function run() {
     if (candidate) await require('./declaration-recovery').run(api);
     await require('./editor-recovery').run(api);
     await require('./large-project').run(api);
+    if (process.env.CVOLO_E2E_OBSOLETE_PACKAGE_FEED) {
+        await require('./package-project').run(api, true);
+    }
     if (process.env.CVOLO_E2E_PACKAGE_FEED) {
         await require('./package-project').run(api);
     }

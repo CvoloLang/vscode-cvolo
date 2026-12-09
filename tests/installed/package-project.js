@@ -42,11 +42,11 @@ function fileHash(file) {
     return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-async function run(api) {
+async function run(api, obsolete = false) {
     // Restore uses the compiler's real user package cache. Only run in ephemeral
     // CI, with a unique package ID per fixture; never modify a developer's cache.
     assert.equal(process.env.CI, 'true', 'package acceptance requires an ephemeral CI runner');
-    const feed = process.env.CVOLO_E2E_PACKAGE_FEED;
+    const feed = obsolete ? process.env.CVOLO_E2E_OBSOLETE_PACKAGE_FEED : process.env.CVOLO_E2E_PACKAGE_FEED;
     const fixture = JSON.parse(fs.readFileSync(path.join(feed, 'fixture.json'), 'utf8'));
     assert.match(fixture.PackageId, /^CvoloParity\.[a-f0-9]{32}$/);
     assert.equal(fixture.Version, '1.0.0');
@@ -92,6 +92,29 @@ async function run(api) {
                 && state.cachedFiles.includes(fixture.PackageId + '.cvlib');
         }, 'signed package must be installed in the user package cache');
         console.log('[installed:package] package cached');
+
+        if (obsolete) {
+            const diagnostic = await until(() => {
+                const errors = vscode.languages.getDiagnostics(main.uri)
+                    .filter(item => item.severity === vscode.DiagnosticSeverity.Error);
+                const error = errors.find(item => {
+                    const code = typeof item.code === 'object' && item.code !== null ? item.code.value : item.code;
+                    return code === 'CVLP3024';
+                });
+                return error || null;
+            }, 'incompatible package must appear in Problems');
+            assert.ok(diagnostic.message.includes(fixture.PackageId + '@' + fixture.Version));
+            assert.ok(diagnostic.message.includes(fixture.ApiFormat));
+            assert.ok(diagnostic.message.includes("expected 'cvolo.package-api.v7'"));
+            assert.ok(diagnostic.message.includes('Semantic features are unavailable'));
+            assert.deepEqual(packageState(consumer, fixture).extractedFiles, []);
+            assert.equal(client.isRunning(), true);
+            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await until(() => vscode.languages.getDiagnostics(main.uri).length === 0,
+                'closing rejected document must clear its diagnostic');
+            console.log('[installed:package:obsolete] rejected ' + fixture.PackageId + ' with actionable diagnostic');
+            return;
+        }
 
         await until(() => {
             const files = packageState(consumer, fixture).extractedFiles;

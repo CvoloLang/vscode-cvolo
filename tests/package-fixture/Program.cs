@@ -45,10 +45,13 @@ try
         Dependencies = Array.Empty<PackageReference>(),
         Slices = new[] { new CvlSliceEntry(TargetTriple.HostTriple(), new(0, 0), new(0, 0)) }
     });
-    var sector = new byte[manifest.Length + 6];
+    // Each producer emits the API revision supported by its own Tooling.
+    // Source-only archives have no precompiled target layouts.
+    var api = new PackageApiMetadata().Serialize();
+    var sector = new byte[4 + manifest.Length + api.Length];
     BinaryPrimitives.WriteUInt32LittleEndian(sector, (uint)manifest.Length);
     manifest.CopyTo(sector, 4);
-    "{}"u8.CopyTo(sector.AsSpan(4 + manifest.Length));
+    api.CopyTo(sector, 4 + manifest.Length);
 
     string archivePath = Path.Combine(feed, $"{packageId}.{Version}.cvlib");
     var writer = new CvlArchiveWriter();
@@ -60,6 +63,9 @@ try
     // Verify the producer output independently of the installed server.
     using var archive = CvlArchiveReader.Read(archivePath);
     var metadata = PackageMetadata.Read(archive);
+    var apiMetadata = PackageApiMetadata.Read(archive);
+    if (apiMetadata.Format != PackageApiMetadata.FormatId)
+        throw new InvalidDataException("Package API revision does not match its producer.");
     if (archive.IsUnsigned || metadata.PackageId != packageId || metadata.Version != Version)
         throw new InvalidDataException("Package identity or signature verification failed.");
 
@@ -67,7 +73,8 @@ try
     {
         PackageId = packageId,
         Version,
-        Archive = Path.GetFileName(archivePath)
+        Archive = Path.GetFileName(archivePath),
+        ApiFormat = PackageApiMetadata.FormatId
     }));
     Console.WriteLine($"[package-fixture] verified {packageId}@{Version} ({TargetTriple.HostTriple()})");
 }
