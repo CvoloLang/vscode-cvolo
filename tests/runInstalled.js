@@ -86,6 +86,7 @@ async function main() {
                 ...(process.env.CVOLO_E2E_LSP_COMMIT ? {
                     CVOLO_E2E_LSP_COMMIT: process.env.CVOLO_E2E_LSP_COMMIT,
                     CVOLO_E2E_TOOLING_COMMIT: process.env.CVOLO_E2E_TOOLING_COMMIT,
+                    CVOLO_E2E_TOOLING_VERSION: process.env.CVOLO_E2E_TOOLING_VERSION,
                     CVOLO_E2E_TARGET_FRAMEWORK: process.env.CVOLO_E2E_TARGET_FRAMEWORK,
                     CVOLO_E2E_RUNTIME_VERSION: process.env.CVOLO_E2E_RUNTIME_VERSION
                 } : {})

@@ -52,6 +52,8 @@ async function run() {
     if (process.env.CVOLO_E2E_LSP_COMMIT) {
         assert.match(process.env.CVOLO_E2E_LSP_COMMIT, /^[0-9a-f]{40}$/);
         expected.languageServerCommit = process.env.CVOLO_E2E_LSP_COMMIT;
+        assert.match(process.env.CVOLO_E2E_TOOLING_VERSION, /^\d+\.\d+\.\d+(\.\d+)?$/);
+        expected.toolingVersion = process.env.CVOLO_E2E_TOOLING_VERSION;
     }
 
     for (const key of Object.keys(expected)) {

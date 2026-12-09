@@ -11,8 +11,9 @@ permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: 1894ee5750ddc5ef1ea8d4d005b3507199dba364
-  CVOLO_E2E_TOOLING_COMMIT: be48a91eab12822afd67d1004574ae6664a7e662
+  CVOLO_E2E_LSP_COMMIT: dfe2aab35269a44185720afd405b125c93da136d
+  CVOLO_E2E_TOOLING_COMMIT: d9f8d6a3d14a6904deedc7bc7337ff6c21d76010
+  CVOLO_E2E_TOOLING_VERSION: '0.0.21.3'
   CVOLO_E2E_TARGET_FRAMEWORK: net11.0
   CVOLO_E2E_RUNTIME_VERSION: '11.0.1'
   CVOLO_E2E_EXPECT_BUNDLED_SODIUM: '1'
@@ -43,13 +44,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: 1894ee5750ddc5ef1ea8d4d005b3507199dba364
+          ref: dfe2aab35269a44185720afd405b125c93da136d
           path: lsp
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: IgorShaposhnikov/Cvolo
-          ref: be48a91eab12822afd67d1004574ae6664a7e662
+          ref: d9f8d6a3d14a6904deedc7bc7337ff6c21d76010
           path: lsp/.dev-compiler
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -92,6 +93,7 @@ jobs:
           -CompilerSource ".dev-compiler"
           -ExpectedCommit "$env:CVOLO_E2E_TOOLING_COMMIT"
           -ExpectedTargetFramework "$env:CVOLO_E2E_TARGET_FRAMEWORK"
+          -ExpectedToolingVersion "$env:CVOLO_E2E_TOOLING_VERSION"
           -EnablePartialPackageAnalysis
       - name: Publish candidate server using release settings
         working-directory: lsp
@@ -123,7 +125,7 @@ jobs:
             -ToolingDir "artifacts/tooling/development-pinned" `
             -ExpectedLanguageServerVersion $pin.languageServerVersion `
             -ExpectedLanguageServerCommit $env:CVOLO_E2E_LSP_COMMIT `
-            -ExpectedToolingVersion $pin.toolingVersion `
+            -ExpectedToolingVersion $env:CVOLO_E2E_TOOLING_VERSION `
             -ExpectedToolingCommit $toolingCommit `
             -ExpectedCompilerCompatibilityLine $pin.compilerCompatibilityLine `
             -OutputPath "artifacts/candidate/bundle-manifest.json"
