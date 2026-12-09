@@ -44,6 +44,37 @@ jobs:
           cd published
           grep -F "  ${vsix}" SHA256SUMS | sha256sum --check --strict
           echo "CVOLO_INSTALLED_VSIX=published/${vsix}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          repository: CvoloLang/lsp-cvolo
+          ref: ab4ea480c1508eba9367e6ffea8c62cbb452a878
+          path: .fixture-tooling
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.402'
+      - name: Fetch the verified published Tooling for fixture generation
+        working-directory: .fixture-tooling
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -File build/fetch-tooling.ps1
+          else
+            bash build/fetch-tooling.sh
+          fi
+      - name: Create signed source-only package fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tooling = (Resolve-Path '.fixture-tooling/artifacts/tooling/0.0.21.2').Path
+          $feed = Join-Path $env:RUNNER_TEMP 'cvolo-parity-feed'
+          Push-Location tests/package-fixture
+          try {
+            dotnet run -c Release "-p:ToolingDir=$tooling" -- "$feed"
+            if ($LASTEXITCODE -ne 0) { throw "Package fixture producer failed: $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          "CVOLO_E2E_PACKAGE_FEED=$feed" >> $env:GITHUB_ENV
       - name: Install Linux display dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libgbm1 libnss3

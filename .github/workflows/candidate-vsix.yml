@@ -123,6 +123,20 @@ jobs:
           path: candidate-artifacts/*.vsix
           if-no-files-found: error
           retention-days: 7
+      - name: Create signed source-only package fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tooling = (Resolve-Path '../lsp/artifacts/tooling/0.0.21.2').Path
+          $feed = Join-Path $env:RUNNER_TEMP 'cvolo-parity-feed'
+          Push-Location tests/package-fixture
+          try {
+            dotnet run -c Release "-p:ToolingDir=$tooling" -- "$feed"
+            if ($LASTEXITCODE -ne 0) { throw "Package fixture producer failed: $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          "CVOLO_E2E_PACKAGE_FEED=$feed" >> $env:GITHUB_ENV
       - name: Install Linux display dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libgbm1 libnss3

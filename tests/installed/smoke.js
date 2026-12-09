@@ -105,6 +105,9 @@ async function run() {
     await require('../suite/index').run();
     await require('./editor-recovery').run(api);
     await require('./large-project').run(api);
+    if (process.env.CVOLO_E2E_PACKAGE_FEED) {
+        await require('./package-project').run(api);
+    }
 
     if (diagnostics) {
         // Close the measured server gracefully while the host is still running.
