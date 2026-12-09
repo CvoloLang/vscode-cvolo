@@ -117,6 +117,8 @@ async function run() {
     // It exercises completion, signature help, typing, and semantic highlighting.
     await require('../suite/index').run();
     await require('./theme-switch').run(api);
+    // The published control predates these fixes. Require them on the new candidate.
+    if (candidate) await require('./declaration-recovery').run(api);
     await require('./editor-recovery').run(api);
     await require('./large-project').run(api);
     if (process.env.CVOLO_E2E_PACKAGE_FEED) {

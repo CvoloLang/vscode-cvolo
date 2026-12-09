@@ -109,4 +109,4 @@ async function run(api) {
     }
 }
 
-module.exports = { run };
+module.exports = { run, providerTokens };
