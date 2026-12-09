@@ -42,7 +42,7 @@ function fileHash(file) {
     return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-async function run(api, obsolete = false, compatiblePackage = null) {
+async function run(api, obsolete = false, compatiblePackage = null, retryAfterInstall = false) {
     // Restore uses the compiler's real user package cache. Only run in ephemeral
     // CI, with a unique package ID per fixture; never modify a developer's cache.
     assert.equal(process.env.CI, 'true', 'package acceptance requires an ephemeral CI runner');
@@ -83,6 +83,15 @@ async function run(api, obsolete = false, compatiblePackage = null) {
     await vscode.window.showTextDocument(main);
     const lockPath = path.join(consumer, 'cvolo.lock.json');
     let target;
+    const lockEvents = [];
+    const channel = client.outputChannel;
+    const originalAppendLine = channel.appendLine;
+    channel.appendLine = function (value) {
+        if (String(value).includes('[client][package-lock]'))
+            lockEvents.push(String(value));
+        return originalAppendLine.call(this, value);
+    };
+
     try {
         await until(() => fs.existsSync(lockPath), 'real package restore must write cvolo.lock.json');
         console.log('[installed:package] lock created for ' + fixture.PackageId);
@@ -170,8 +179,35 @@ async function run(api, obsolete = false, compatiblePackage = null) {
             fs.copyFileSync(compatiblePackage.archivePath, path.join(localFeed, compatiblePackage.fixture.Archive));
             const updatedManifest = fs.readFileSync(projectPath, 'utf8')
                 .replace(fixture.PackageId, compatiblePackage.fixture.PackageId);
-            fs.writeFileSync(projectPath, updatedManifest);
-            fs.writeFileSync(lockPath, compatiblePackage.lockText);
+            if (retryAfterInstall) {
+                // Only the unique fixture cache on this ephemeral CI runner is
+                // touched. Hold the installation marker to simulate a lock
+                // published before the package finishes installing, then
+                // restore it unchanged (no signature or hash bypass).
+                const cache = packageState(consumer, compatiblePackage.fixture).cache;
+                const metadata = path.join(cache, '.metadata.json');
+                const held = metadata + '.retry-test-' + crypto.randomUUID();
+                fs.renameSync(metadata, held);
+                try {
+                    fs.writeFileSync(projectPath, updatedManifest);
+                    fs.writeFileSync(lockPath, compatiblePackage.lockText);
+                    await vscode.commands.executeCommand('cvolo.retryPackageAnalysis');
+                    await until(() => vscode.languages.getDiagnostics(main.uri).some(item =>
+                        item.message.includes(compatiblePackage.fixture.PackageId + '@' + compatiblePackage.fixture.Version)
+                        && item.message.includes('missing from the local cache')), 'partial analysis must report the new missing package');
+                    assert.deepEqual(await definitions(main, 'PackageValue'), []);
+                } finally {
+                    fs.renameSync(held, metadata);
+                }
+
+                const lockBeforeRetry = fs.readFileSync(lockPath);
+                await vscode.commands.executeCommand('cvolo.retryPackageAnalysis');
+                await packageDefinition(main, 'PackageValue', 'Api.cvl');
+                assert.deepEqual(fs.readFileSync(lockPath), lockBeforeRetry, 'manual retry must not rewrite the lock');
+            } else {
+                fs.writeFileSync(projectPath, updatedManifest);
+                fs.writeFileSync(lockPath, compatiblePackage.lockText);
+            }
 
             const recoveredTarget = await packageDefinition(main, 'PackageValue', 'Api.cvl');
             assert.ok(recoveredTarget.uri.fsPath.toLowerCase().includes(compatiblePackage.fixture.PackageId.toLowerCase()));
@@ -205,7 +241,7 @@ async function run(api, obsolete = false, compatiblePackage = null) {
             await client.sendNotification('textDocument/didClose', { textDocument: { uri: main.uri.toString() } });
             await until(() => vscode.languages.getDiagnostics(main.uri).length === 0,
                 'didClose must clear the project diagnostics');
-            console.log('[installed:package:obsolete] partial navigation, actionable diagnostic and lock recovery for ' + fixture.PackageId);
+            console.log('[installed:package:obsolete] partial navigation and ' + (retryAfterInstall ? 'manual cache retry' : 'automatic lock recovery') + ' for ' + fixture.PackageId);
             return;
         }
 
@@ -224,9 +260,12 @@ async function run(api, obsolete = false, compatiblePackage = null) {
             diagnostics: vscode.languages.getDiagnostics(main.uri).map(diagnostic => ({
                 code: diagnostic.code, message: diagnostic.message
             })),
-            clientRunning: client.isRunning()
+            clientRunning: client.isRunning(),
+            lockEvents
         }));
         throw error;
+    } finally {
+        channel.appendLine = originalAppendLine;
     }
 
     const originalSourceHash = fileHash(target.uri.fsPath);

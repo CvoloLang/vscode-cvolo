@@ -129,6 +129,9 @@ async function run() {
     }
     if (process.env.CVOLO_E2E_OBSOLETE_PACKAGE_FEED) {
         assert.ok(compatiblePackage, 'recovery requires a compatible package fixture');
+        // Exercise the explicit retry separately, so a missed watcher event
+        // cannot be hidden by a manual fallback in the automatic scenario.
+        await require('./package-project').run(api, true, compatiblePackage, true);
         await require('./package-project').run(api, true, compatiblePackage);
     }
 

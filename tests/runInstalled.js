@@ -155,7 +155,7 @@ function reportFailureLogs(userDataDir) {
         const lines = fs.readFileSync(path.join(directory, name), 'utf8').split(/\r?\n/);
         const relevant = new Set();
         for (let index = 0; index < lines.length; index++) {
-            if (!/installed-package|ParityPackage|CvoloParity\.|DllNotFound|libsodium|blake3|Opening .*failed|\[error\]|exception/i.test(lines[index])) continue;
+            if (!/installed-package|ParityPackage|CvoloParity\.|DllNotFound|libsodium|blake3|Opening .*failed|\[package-lock\]|\[error\]|exception/i.test(lines[index])) continue;
             for (let nearby = Math.max(0, index - 2); nearby <= Math.min(index + 8, lines.length - 1); nearby++) {
                 relevant.add(nearby);
             }
