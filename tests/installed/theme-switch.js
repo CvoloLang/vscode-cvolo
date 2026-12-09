@@ -96,6 +96,20 @@ async function run(api) {
                     token.offset === offset && token.length === name.length && token.kind === tokenKind)) ? current : null;
             }, 'editor semantic provider returns expected symbol kinds in ' + theme);
 
+            // Published releases predate the readonly-occurrence fix.
+            if (process.env.CVOLO_E2E_LSP_COMMIT) {
+                const occurrences = tokens.filter(token => token.kind === 'variable'
+                    && source.slice(token.offset, token.offset + token.length) === 'point');
+                assert.equal(occurrences.length, 2);
+                assert.ok(occurrences.every(token => token.modifiers.includes('readonly')),
+                    'immutable local must be readonly at declaration and use');
+                assert.equal(occurrences.filter(token => token.modifiers.includes('declaration')).length, 1);
+                const types = tokens.filter(token => token.kind === 'struct'
+                    && source.slice(token.offset, token.offset + token.length) === 'ThemePoint');
+                assert.ok(types.every(token => !token.modifiers.includes('readonly')),
+                    'the local type must not inherit the variable modifier');
+            }
+
             if (!baseline) baseline = tokens;
             else assert.deepEqual(tokens, baseline, 'semantic classification must not change with colour theme');
             assert.equal(document.version, version, 'theme change must not edit the document');

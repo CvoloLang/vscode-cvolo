@@ -167,6 +167,20 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
                 && item.message.includes('Provisional (partial semantic analysis):')
                 && item.message.includes('PackageValue')), 'missing package call must be a provisional warning');
             await expectLocalNavigation(source);
+
+            // A real source error must remain an error alongside the package warning.
+            const invalid = source.replace('    return local +', '    local = 0;\n    return local +');
+            assert.notEqual(invalid, source);
+            await replace(main, invalid);
+            await until(() => {
+                const diagnostics = vscode.languages.getDiagnostics(main.uri);
+                return diagnostics.some(item => item.severity === vscode.DiagnosticSeverity.Error
+                    && (typeof item.code === 'object' && item.code !== null ? item.code.value : item.code) === 'CVL4011')
+                    && diagnostics.some(item => item.severity === vscode.DiagnosticSeverity.Warning
+                        && item.message.startsWith('Provisional (partial semantic analysis):'));
+            }, 'partial analysis must retain independent immutability errors');
+            await replace(main, source);
+            await expectLocalNavigation(source);
             const edited = '\n' + source;
             await replace(main, edited);
             await expectLocalNavigation(edited);
@@ -234,8 +248,9 @@ async function run(api, obsolete = false, compatiblePackage = null, retryAfterIn
             // a navigation request or another source edit. The host watcher
             // and server reconciliation may both deliver the lock change.
             await until(() => vscode.languages.getDiagnostics(main.uri)
-                .every(item => item.severity !== vscode.DiagnosticSeverity.Error)
-                && vscode.languages.getDiagnostics(manifestUri).length === 0, 'package update must clear source and manifest errors without another semantic request');
+                .every(item => item.severity !== vscode.DiagnosticSeverity.Error
+                    && !item.message.startsWith('Provisional (partial semantic analysis):'))
+                && vscode.languages.getDiagnostics(manifestUri).length === 0, 'package update must clear source errors, provisional warnings and manifest errors without another semantic request');
             const recoveredTarget = await packageDefinition(main, 'PackageValue', 'Api.cvl');
             assert.ok(recoveredTarget.uri.fsPath.toLowerCase().includes(compatiblePackage.fixture.PackageId.toLowerCase()));
             const declaration = main.positionAt(edited.indexOf('LocalValue('));
