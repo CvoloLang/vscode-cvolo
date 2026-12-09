@@ -408,11 +408,22 @@ suite('Cvolo extension host contract', () => {
             'word items must be hidden for cvolo documents');
         assert.equal(editor.get('semanticHighlighting')?.enabled, true,
             'semantic highlighting must not defer to the active theme for cvolo documents');
-        const rules = editor.get('semanticTokenColorCustomizations')?.rules || {};
-        assert.equal(rules['function.cvoloExternFunction:cvolo'], '#D7A0FF',
-            'imported extern functions must resolve to the light-violet accent without the bundled theme');
-        assert.equal(rules['variable.cvoloConstant:cvolo'], '#4FC1FF',
-            'compiler-proven constants must resolve to the constant accent without the bundled theme');
+        // v0.1.3 deliberately delegates fallback colours to the active theme.
+        // Verify the installed extension's contribution, not the source checkout or
+        // a global RGB override that would break other themes.
+        const extension = vscode.extensions.getExtension(EXTENSION_ID);
+        const contributions = extension.packageJSON.contributes;
+        const scopes = contributions.semanticTokenScopes.find(entry => entry.language === 'cvolo').scopes;
+        assert.deepEqual(scopes['function.cvoloExternFunction'], ['support.function.cvolo']);
+        assert.deepEqual(scopes['variable.cvoloConstant'], ['variable.other.constant.cvolo']);
+        assert.equal(contributions.configurationDefaults?.['editor.semanticTokenColorCustomizations'], undefined);
+        assert.equal(contributions.configurationDefaults?.['[cvolo]']?.['editor.semanticTokenColorCustomizations'], undefined);
+
+        const theme = JSON.parse(fs.readFileSync(
+            path.join(extension.extensionPath, 'themes', 'cvolo-vs2019-dark.json'), 'utf8'));
+        assert.equal(theme.semanticHighlighting, true);
+        assert.equal(theme.semanticTokenColors['function.cvoloExternFunction:cvolo'], '#D7A0FF');
+        assert.equal(theme.semanticTokenColors['variable.cvoloConstant:cvolo'], '#4FC1FF');
     });
 
     test('the running server marks imported extern functions and their calls', async () => {
