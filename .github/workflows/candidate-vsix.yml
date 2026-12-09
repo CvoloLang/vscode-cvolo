@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: 0339aed51ab721994ca3773048222902e8a61855
+  CVOLO_E2E_LSP_COMMIT: a4f999e685b7d09d21c4cff07e37542611aaea2b
 
 jobs:
   candidate:
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: 0339aed51ab721994ca3773048222902e8a61855
+          ref: a4f999e685b7d09d21c4cff07e37542611aaea2b
           path: lsp
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -49,14 +49,22 @@ jobs:
           cache-dependency-path: extension/package-lock.json
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.402'
       - name: Install extension dependencies
         run: npm ci
-      - name: Fetch pinned Tooling
+      - name: Select the SDK from the published control build
         working-directory: lsp
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CVOLO_E2E_LSP_COMMIT"
+          # Test-only checkout: do not change the repository's SDK policy.
+          node -e 'const fs = require("node:fs"); const config = JSON.parse(fs.readFileSync("global.json", "utf8")); config.sdk = { version: "10.0.402", rollForward: "disable", allowPrerelease: false }; fs.writeFileSync("global.json", JSON.stringify(config, null, 2));'
+          test "$(dotnet --version)" = "10.0.402"
+          dotnet --info
+      - name: Fetch pinned Tooling
+        working-directory: lsp
+        run: |
+          set -euo pipefail
           if [ "$RUNNER_OS" = Windows ]; then
             pwsh -NoProfile -File build/fetch-tooling.ps1
           else

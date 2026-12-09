@@ -58,6 +58,14 @@ async function run() {
         assert.equal(identity[key], expected[key], 'executable ' + key);
     }
     assert.equal(identity.rid, rid);
+    // Both arms of this experiment must use the same Tooling build and runtime
+    // provenance as the published v0.1.3 bundle. A different installed SDK can
+    // otherwise change the publish even with an identical net10.0 target.
+    for (const source of [manifest, identity]) {
+        assert.equal(source.toolingCommit, '20aed6adaff1ff12e965629103ffeae7c541848f');
+        assert.equal(source.targetFramework, 'net10.0');
+        assert.equal(source.runtimeVersion, '10.0.13');
+    }
     console.log('[installed] bundled server:', server, JSON.stringify(identity));
 
     const api = await extension.activate();
