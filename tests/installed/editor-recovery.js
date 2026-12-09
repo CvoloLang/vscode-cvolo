@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
+const { measureSemanticBurst } = require('./semantic-burst');
 
 async function until(check, description) {
     const deadline = Date.now() + 45000;
@@ -141,6 +142,17 @@ async function run(api) {
             'editor recovery must not surface request failures');
 
         console.log('[installed] cross-file overlays, six import transitions and restart recovery passed');
+
+        // Measure after restart: the same published/candidate workload uses a
+        // running production client with no debug logging override.
+        await measureSemanticBurst(restarted, main, helper, replace, positionOf);
+        await expectHelper(main, helper, 30);
+        await expectConsole(main);
+        assert.equal(restarted.isRunning(), true);
+        assert.equal(fs.readFileSync(mainPath, 'utf8'), mainSource);
+        assert.equal(fs.readFileSync(helperPath, 'utf8'), helperSource);
+        assert.deepEqual(logs.filter(line => /Request .* failed|semanticTokens.*fail|lifecycle operation failed/i.test(line)), [],
+            'semantic burst must not surface request failures');
     } finally {
         restoreLogging();
         // Only generated fixture files are restored and saved. Leave the established
