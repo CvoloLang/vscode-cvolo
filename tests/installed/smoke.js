@@ -102,6 +102,7 @@ async function run() {
     // Reuse the established editor-host contract against the installed extension.
     // It exercises completion, signature help, typing, and semantic highlighting.
     await require('../suite/index').run();
+    await require('./editor-recovery').run(api);
 }
 
 module.exports = { run };
