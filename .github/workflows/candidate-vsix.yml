@@ -1,0 +1,129 @@
+name: Candidate VSIX smoke
+
+# This is a test-only build, never a GitHub release or Marketplace publication.
+# Keep the extension release pin unchanged; the candidate commit is explicit.
+on:
+  push:
+    branches:
+      - fix/release-parity
+
+permissions:
+  contents: read
+
+env:
+  CVOLO_E2E_LSP_COMMIT: 0339aed51ab721994ca3773048222902e8a61855
+
+jobs:
+  candidate:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win32-x64
+            rid: win-x64
+          - os: ubuntu-latest
+            target: linux-x64
+            rid: linux-x64
+    defaults:
+      run:
+        shell: bash
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: extension
+      - uses: actions/checkout@v4
+        with:
+          repository: CvoloLang/lsp-cvolo
+          ref: 0339aed51ab721994ca3773048222902e8a61855
+          path: lsp
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install extension dependencies
+        run: npm ci
+      - name: Fetch pinned Tooling
+        working-directory: lsp
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CVOLO_E2E_LSP_COMMIT"
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -File build/fetch-tooling.ps1
+          else
+            bash build/fetch-tooling.sh
+          fi
+      - name: Publish candidate server using release settings
+        working-directory: lsp
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          dotnet restore src/Cvolo.LanguageServer/Cvolo.LanguageServer.csproj -r "$RID" -p:ContinuousIntegrationBuild=false
+          dotnet publish src/Cvolo.LanguageServer/Cvolo.LanguageServer.csproj \
+            -c Release -r "$RID" --self-contained true --no-restore \
+            -p:PublishSingleFile=true -p:PublishTrimmed=false -p:PublishAot=false \
+            -p:DebugType=None -p:DebugSymbols=false -p:ContinuousIntegrationBuild=true \
+            -p:LanguageServerCommit="$CVOLO_E2E_LSP_COMMIT" \
+            -o "artifacts/candidate/$RID"
+      - name: Verify and stage the candidate bundle
+        shell: pwsh
+        working-directory: lsp
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pin = Get-Content ../extension/.github/language-server-release.json -Raw | ConvertFrom-Json
+          $toolingCommit = (Select-Xml -Path artifacts/tooling-dir.props -XPath '/Project/PropertyGroup/ToolingCommit').Node.InnerText
+          $publish = "artifacts/candidate/$env:RID"
+          ./build/release/new-bundle-manifest.ps1 `
+            -PublishDir $publish `
+            -Rid $env:RID `
+            -ToolingDir "artifacts/tooling/$($pin.toolingVersion)" `
+            -ExpectedLanguageServerVersion $pin.languageServerVersion `
+            -ExpectedLanguageServerCommit $env:CVOLO_E2E_LSP_COMMIT `
+            -ExpectedToolingVersion $pin.toolingVersion `
+            -ExpectedToolingCommit $toolingCommit `
+            -ExpectedCompilerCompatibilityLine $pin.compilerCompatibilityLine `
+            -OutputPath "artifacts/candidate/bundle-manifest.json"
+          $destination = "../extension/server/$env:RID"
+          if (Test-Path $destination) { throw "Candidate staging must start clean: $destination" }
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Copy-Item -Path "$publish/*" -Destination $destination -Recurse
+          Copy-Item -Path artifacts/candidate/bundle-manifest.json -Destination $destination
+      - name: Package test-only VSIX
+        env:
+          TARGET: ${{ matrix.target }}
+          RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" != Windows ]; then chmod +x "server/$RID/cvolo-language-server"; fi
+          mkdir -p ../candidate-artifacts
+          npx --yes @vscode/vsce package --target "$TARGET" --pre-release --out "../candidate-artifacts/candidate-$TARGET.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-vsix-${{ matrix.target }}
+          path: candidate-artifacts/*.vsix
+          if-no-files-found: error
+          retention-days: 7
+      - name: Install Linux display dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libgbm1 libnss3
+      - name: Run installed candidate in VS Code
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"
+          else
+            node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"
+          fi

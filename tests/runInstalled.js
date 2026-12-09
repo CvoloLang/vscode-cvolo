@@ -56,7 +56,10 @@ async function main() {
             extensionTestsPath: path.join(__dirname, 'installed', 'smoke.js'),
             launchArgs: [workspace, ...profileArgs, '--disable-workspace-trust'],
             extensionTestsEnv: {
-                CVOLO_INSTALLED_EXTENSIONS_DIR: extensionsDir
+                CVOLO_INSTALLED_EXTENSIONS_DIR: extensionsDir,
+                ...(process.env.CVOLO_E2E_LSP_COMMIT ? {
+                    CVOLO_E2E_LSP_COMMIT: process.env.CVOLO_E2E_LSP_COMMIT
+                } : {})
             }
         });
     } finally {

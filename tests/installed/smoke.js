@@ -45,10 +45,19 @@ async function run() {
     assert.ifError(version.error);
     assert.equal(version.status, 0, version.stderr);
     const identity = JSON.parse(version.stdout);
-    for (const key of Object.keys(pin)) {
-        assert.equal(manifest[key], pin[key], 'manifest ' + key);
-        assert.equal(identity[key], pin[key], 'executable ' + key);
+    // The published release pin stays immutable. A candidate workflow supplies the
+    // independently checked-out server commit and expects every other field unchanged.
+    const expected = { ...pin };
+    if (process.env.CVOLO_E2E_LSP_COMMIT) {
+        assert.match(process.env.CVOLO_E2E_LSP_COMMIT, /^[0-9a-f]{40}$/);
+        expected.languageServerCommit = process.env.CVOLO_E2E_LSP_COMMIT;
     }
+
+    for (const key of Object.keys(expected)) {
+        assert.equal(manifest[key], expected[key], 'manifest ' + key);
+        assert.equal(identity[key], expected[key], 'executable ' + key);
+    }
+    assert.equal(identity.rid, rid);
     console.log('[installed] bundled server:', server, JSON.stringify(identity));
 
     const api = await extension.activate();
@@ -79,6 +88,8 @@ async function run() {
         return result?.data?.length > 0 ? result : null;
     }, 'non-empty semantic tokens');
     assert.equal(tokens.data.length % 5, 0);
+
+    console.log('[installed] initialize, hover and semantic tokens passed');
 
     // Reuse the established editor-host contract against the installed extension.
     // It exercises completion, signature help, typing, and semantic highlighting.
