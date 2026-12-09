@@ -46,8 +46,8 @@ async function run() {
     assert.ifError(version.error);
     assert.equal(version.status, 0, version.stderr);
     const identity = JSON.parse(version.stdout);
-    // The published release pin stays immutable. A candidate workflow supplies the
-    // independently checked-out server commit and expects every other field unchanged.
+    // The published release pin stays immutable. The candidate workflow supplies
+    // its independently checked-out server and Tooling commits and runtime identity.
     const expected = { ...pin };
     if (process.env.CVOLO_E2E_LSP_COMMIT) {
         assert.match(process.env.CVOLO_E2E_LSP_COMMIT, /^[0-9a-f]{40}$/);
@@ -59,13 +59,19 @@ async function run() {
         assert.equal(identity[key], expected[key], 'executable ' + key);
     }
     assert.equal(identity.rid, rid);
-    // Both arms of this experiment must use the same Tooling build and runtime
-    // provenance as the published v0.1.3 bundle. A different installed SDK can
-    // otherwise change the publish even with an identical net10.0 target.
+    // Keep the published control's exact provenance. The candidate must match
+    // its own independent workflow inputs, never its self-reported manifest.
+    const candidate = Boolean(process.env.CVOLO_E2E_LSP_COMMIT);
+    const expectedToolingCommit = candidate ? process.env.CVOLO_E2E_TOOLING_COMMIT : '20aed6adaff1ff12e965629103ffeae7c541848f';
+    const expectedFramework = candidate ? process.env.CVOLO_E2E_TARGET_FRAMEWORK : 'net10.0';
+    const expectedRuntime = candidate ? process.env.CVOLO_E2E_RUNTIME_VERSION : '10.0.13';
+    assert.match(expectedToolingCommit, /^[0-9a-f]{40}$/);
+    assert.match(expectedFramework, /^net\d+\.\d+$/);
+    assert.match(expectedRuntime, /^\d+\.\d+\.\d+$/);
     for (const source of [manifest, identity]) {
-        assert.equal(source.toolingCommit, '20aed6adaff1ff12e965629103ffeae7c541848f');
-        assert.equal(source.targetFramework, 'net10.0');
-        assert.equal(source.runtimeVersion, '10.0.13');
+        assert.equal(source.toolingCommit, expectedToolingCommit);
+        assert.equal(source.targetFramework, expectedFramework);
+        assert.equal(source.runtimeVersion, expectedRuntime);
     }
     console.log('[installed] bundled server:', server, JSON.stringify(identity));
     if (process.env.CVOLO_E2E_PACKAGE_FEED) {
