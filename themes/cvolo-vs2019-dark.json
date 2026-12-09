@@ -268,6 +268,7 @@
     "function.cvoloExternFunction:cvolo": "#D7A0FF",
     "property:cvolo": "#D4D4D4",
     "variable:cvolo": "#9CDCFE",
+    "variable.readonly:cvolo": "#9CDCFE",
     "parameter:cvolo": "#9CDCFE",
     "struct:cvolo": "#4EC9B0",
     "type:cvolo": "#4EC9B0",

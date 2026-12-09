@@ -87,6 +87,8 @@
         "scopes": {
           "namespace": ["entity.name.type.cvolo"],
           "function.cvoloExternFunction": ["support.function.cvolo"],
+          "variable.readonly": ["variable.other.readwrite.cvolo"],
+          "variable.readonly.static": ["variable.other.constant.cvolo"],
           "variable.cvoloConstant": ["variable.other.constant.cvolo"]
         }
       }

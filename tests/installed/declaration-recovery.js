@@ -120,6 +120,35 @@ async function run(api) {
             await replace(document, source);
             await expectSnapshot(document, source, '');
         }
+        if (process.env.CVOLO_E2E_LSP_COMMIT) {
+            const fragment = '    Point point(X: 1,)';
+            const text = source.replace('    return left + right;', fragment + '\n    return left + right;');
+            await replace(document, text);
+            const start = text.indexOf(fragment);
+            const end = start + fragment.length;
+            await until(() => {
+                const errors = vscode.languages.getDiagnostics(document.uri)
+                    .filter(diagnostic => diagnostic.severity === vscode.DiagnosticSeverity.Error);
+                return errors.some(diagnostic => code(diagnostic) === 'CVL4174'
+                    && diagnostic.message.includes('field initializer'))
+                    && errors.every(diagnostic => document.offsetAt(diagnostic.range.start) >= start
+                        && document.offsetAt(diagnostic.range.start) <= end);
+            }, 'compact initializer errors stay on the damaged statement');
+            await until(async () => {
+                const tokens = await providerTokens(document);
+                return tokens && tokens.some(token => token.offset === start + 4 && token.kind === 'struct')
+                    && offsets(text, 'total').every(offset => tokens.some(token =>
+                        token.offset === offset && token.kind === 'variable'));
+            }, 'compact initializer preserves type and following local tokens');
+            await until(async () => {
+                const lenses = await vscode.commands.executeCommand('vscode.executeCodeLensProvider', document.uri);
+                return (lenses || []).some(lens => lens.range.start.line === document.positionAt(text.indexOf('Add(')).line
+                    && lens.command?.title === '2 references');
+            }, 'compact initializer preserves Add CodeLens');
+            assert.equal(fs.readFileSync(file, 'utf8'), source);
+            await replace(document, source);
+            await expectSnapshot(document, source, '');
+        }
     } finally {
         await replace(document, source);
         assert.equal(await document.save(), true);
