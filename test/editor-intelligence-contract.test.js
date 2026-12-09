@@ -74,7 +74,7 @@ test('every documented layout view setting is contributed with its default', () 
 });
 
 test('decoration settings are synchronized without adding extra server restarts', () => {
-  assert.match(extensionSource, /synchronize:\s*\{\s*configurationSection:\s*'cvolo'\s*\}/s);
+  assert.match(extensionSource, /synchronize:\s*\{[^}]*\bconfigurationSection:\s*'cvolo'\s*(?:,|\})/s);
   const restartSettings = [...extensionSource.matchAll(/affectsConfiguration\(['"]([^'"]+)['"]\)/g)]
     .map(match => match[1]).sort();
   assert.deepEqual(restartSettings, ['cvolo.debug.logging', 'cvolo.libraryPaths', 'cvolo.server.path']);
@@ -83,13 +83,23 @@ test('decoration settings are synchronized without adding extra server restarts'
   }
 });
 
+test('package analysis retry is scoped to Cvolo editors without restarting the server', () => {
+  const command = pkg.contributes.commands.find(item => item.command === 'cvolo.retryPackageAnalysis');
+  assert.equal(command.title, 'Cvolo: Retry Package Analysis');
+  const palette = pkg.contributes.menus.commandPalette.find(item => item.command === command.command);
+  assert.equal(palette.when, 'editorLangId == cvolo');
+  assert.match(extensionSource, /registerCommand\('cvolo.retryPackageAnalysis', retryPackageAnalysis\)/);
+  assert.match(extensionSource, /sendNotification\('cvolo\/retryPackageAnalysis', \{ uri: document.uri.toString\(\) \}\)/);
+  assert.match(extensionSource, /cvoloPackageAnalysisRetry !== true/);
+});
+
 test('the reference lens bridge stays a CodeLens command', () => {
   const commands = pkg.contributes.commands.map(command => command.command);
   assert.ok(commands.includes('cvolo.showTypeLayout'));
   assert.equal(commands.includes('cvolo.showReferences'), false);
 
   const palette = pkg.contributes.menus.commandPalette.map(entry => entry.command);
-  assert.deepEqual(palette, ['cvolo.showTypeLayout']);
+  assert.deepEqual(palette, ['cvolo.retryPackageAnalysis', 'cvolo.showTypeLayout']);
   assert.equal(palette.includes('cvolo.showReferences'), false);
 
   assert.match(editorIntelligenceSource, /registerCommand\(SHOW_REFERENCES_COMMAND/);
