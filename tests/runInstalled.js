@@ -72,7 +72,16 @@ async function main() {
                 } : {})
             }
         });
-        if (diagnostics) reportServerMetrics(userDataDir);
+        if (diagnostics && process.env.CVOLO_E2E_LSP_COMMIT) reportServerMetrics(userDataDir);
+    } catch (error) {
+        // The normal production run can still emit incident logs. Keep the
+        // original failure even if there are no logs or reading them fails.
+        try {
+            reportFailureLogs(userDataDir);
+        } catch (logError) {
+            console.warn('[installed:failure-log] ' + String(logError));
+        }
+        throw error;
     } finally {
         // The extension host and its language server must be finished before
         // removing project directories. Windows can still hold directory handles
@@ -84,6 +93,32 @@ async function main() {
         } finally {
             await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
         }
+    }
+}
+
+function reportFailureLogs(userDataDir) {
+    const directory = path.join(userDataDir, 'User', 'globalStorage', 'cvololang.cvolo-language', 'logs');
+    if (!fs.existsSync(directory)) {
+        console.warn('[installed:failure-log] no diagnostic directory');
+        return;
+    }
+
+    const pattern = /^(cvolo-debug-|cvolo-lsp-).*\.log$/;
+    for (const name of fs.readdirSync(directory).filter(name => pattern.test(name)).sort()) {
+        const lines = fs.readFileSync(path.join(directory, name), 'utf8').split(/\r?\n/);
+        const relevant = new Set();
+        for (let index = 0; index < lines.length; index++) {
+            if (!/installed-package|ParityPackage|CvoloParity\.|DllNotFound|libsodium|blake3|Opening .*failed|\[error\]|exception/i.test(lines[index])) continue;
+            for (let nearby = Math.max(0, index - 2); nearby <= Math.min(index + 8, lines.length - 1); nearby++) {
+                relevant.add(nearby);
+            }
+        }
+
+        console.error('[installed:failure-log] ' + name);
+        for (const index of [...relevant].sort((a, b) => a - b).slice(-250)) {
+            console.error(lines[index]);
+        }
+        if (relevant.size === 0) console.error(lines.slice(-25).join('\n'));
     }
 }
 

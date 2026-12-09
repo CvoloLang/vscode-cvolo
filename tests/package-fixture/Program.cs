@@ -26,7 +26,7 @@ try
             return PackageSupport(value);
         }
 
-        """ + "\n");
+        """.ReplaceLineEndings("\n") + "\n");
     File.WriteAllText(supportPath, """
         namespace ParityPackage;
 
@@ -35,7 +35,7 @@ try
             return value + 1;
         }
 
-        """ + "\n");
+        """.ReplaceLineEndings("\n") + "\n");
 
     var manifest = JsonSerializer.SerializeToUtf8Bytes(new
     {

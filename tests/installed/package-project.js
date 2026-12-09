@@ -2,6 +2,8 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const vscode = require('vscode');
 const { until, replace, positionOf, definitions } = require('./editor-recovery');
@@ -16,6 +18,28 @@ async function packageDefinition(document, identifier, file) {
                 && fs.existsSync(filePath);
         });
     }, 'package definition of ' + identifier + ' must resolve to extracted ' + file);
+}
+
+function listFiles(directory) {
+    if (!fs.existsSync(directory)) return [];
+    return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+        const file = path.join(directory, entry.name);
+        return entry.isDirectory() ? listFiles(file) : [file];
+    });
+}
+
+function packageState(consumer, fixture) {
+    const cache = path.join(os.homedir(), '.cvolo', 'pkg', fixture.PackageId.toLowerCase(), fixture.Version);
+    const build = path.join(consumer, '.cvolo', 'build');
+    return {
+        cache,
+        cachedFiles: listFiles(cache).map(file => path.relative(cache, file)),
+        extractedFiles: listFiles(build).map(file => path.relative(build, file))
+    };
+}
+
+function fileHash(file) {
+    return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
 async function run(api) {
@@ -55,10 +79,41 @@ async function run(api) {
     const main = await vscode.workspace.openTextDocument(mainPath);
     await vscode.window.showTextDocument(main);
     const lockPath = path.join(consumer, 'cvolo.lock.json');
-    await until(() => fs.existsSync(lockPath), 'real package restore must write cvolo.lock.json');
-    console.log('[installed:package] lock created for ' + fixture.PackageId);
+    let target;
+    try {
+        await until(() => fs.existsSync(lockPath), 'real package restore must write cvolo.lock.json');
+        console.log('[installed:package] lock created for ' + fixture.PackageId);
 
-    const target = await packageDefinition(main, 'PackageValue', 'Api.cvl');
+        // Lock creation precedes installation; verify the real cache and extraction
+        // separately so a restore failure cannot masquerade as a navigation timeout.
+        await until(() => {
+            const state = packageState(consumer, fixture);
+            return state.cachedFiles.includes('.metadata.json')
+                && state.cachedFiles.includes(fixture.PackageId + '.cvlib');
+        }, 'signed package must be installed in the user package cache');
+        console.log('[installed:package] package cached');
+
+        await until(() => {
+            const files = packageState(consumer, fixture).extractedFiles;
+            return ['Api.cvl', 'Support.cvl'].every(name =>
+                files.some(file => path.basename(file) === name && file.split(path.sep).includes('source')));
+        }, 'Sector 5 sources must be extracted');
+        console.log('[installed:package] sources extracted');
+
+        target = await packageDefinition(main, 'PackageValue', 'Api.cvl');
+    } catch (error) {
+        console.error('[installed:package:failure] ' + JSON.stringify({
+            error: String(error),
+            ...packageState(consumer, fixture),
+            diagnostics: vscode.languages.getDiagnostics(main.uri).map(diagnostic => ({
+                code: diagnostic.code, message: diagnostic.message
+            })),
+            clientRunning: client.isRunning()
+        }));
+        throw error;
+    }
+
+    const originalSourceHash = fileHash(target.uri.fsPath);
     const packageDocument = await vscode.workspace.openTextDocument(target.uri);
     await vscode.window.showTextDocument(packageDocument);
     const extracted = packageDocument.getText();
@@ -79,7 +134,7 @@ async function run(api) {
     }, 'package hover after SDK closure refresh');
 
     assert.equal(fs.readFileSync(mainPath, 'utf8'), source);
-    assert.equal(fs.readFileSync(target.uri.fsPath, 'utf8'), extracted);
+    assert.equal(fileHash(target.uri.fsPath), originalSourceHash, 'extracted source bytes must remain unchanged');
     assert.equal(client.isRunning(), true);
     await replace(main, source);
     assert.equal(await main.save(), true);

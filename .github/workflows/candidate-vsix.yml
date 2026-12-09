@@ -141,6 +141,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libgbm1 libnss3
       - name: Run installed candidate in VS Code
+        id: production
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -150,6 +151,7 @@ jobs:
             node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"
           fi
       - name: Collect server timing with debug logging enabled
+        if: success() || (failure() && steps.production.outcome == 'failure')
         env:
           TARGET: ${{ matrix.target }}
           CVOLO_E2E_DIAGNOSTICS: '1'
