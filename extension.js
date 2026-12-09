@@ -325,6 +325,32 @@ function requestRestart(reason) {
   schedule(currentLifecycle.restart(reason));
 }
 
+async function retryPackageAnalysis() {
+  const document = vscode.window.activeTextEditor?.document;
+  if (!document || document.languageId !== 'cvolo' || document.uri.scheme !== 'file') {
+    void vscode.window.showWarningMessage('Open a Cvolo source file to retry its project package analysis.');
+    return;
+  }
+
+  const client = lifecycle?.client;
+  if (!client?.isRunning()) {
+    void vscode.window.showWarningMessage('Cvolo Language Server is not running.');
+    return;
+  }
+
+  if (client.initializeResult?.capabilities?.experimental?.cvoloPackageAnalysisRetry !== true) {
+    void vscode.window.showWarningMessage('The selected Cvolo Language Server does not support package analysis retry.');
+    return;
+  }
+
+  try {
+    await client.sendNotification('cvolo/retryPackageAnalysis', { uri: document.uri.toString() });
+  } catch (error) {
+    outputChannel?.appendLine('[client] package analysis retry failed: ' + formatError(error));
+    void vscode.window.showErrorMessage('Could not request Cvolo package analysis retry. ' + formatError(error));
+  }
+}
+
 async function activate(context) {
   outputChannel = vscode.window.createOutputChannel('Cvolo Language Server');
   context.subscriptions.push(outputChannel);
@@ -353,6 +379,10 @@ async function activate(context) {
     vscode.commands.registerCommand('cvolo.restartLanguageServer', () => {
       requestRestart('manual command');
     })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('cvolo.retryPackageAnalysis', retryPackageAnalysis)
   );
 
   context.subscriptions.push(

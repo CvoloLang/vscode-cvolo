@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: 88d541e47c1d071a15042c95266d009350c25617
+  CVOLO_E2E_LSP_COMMIT: 96f56642ab3b51ee7d1d1a5e9749cd46b319411b
   CVOLO_E2E_TOOLING_COMMIT: 510bc1a70113516f2070fa9da067b42933a80278
   CVOLO_E2E_TARGET_FRAMEWORK: net11.0
   CVOLO_E2E_RUNTIME_VERSION: '11.0.1'
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: 88d541e47c1d071a15042c95266d009350c25617
+          ref: 96f56642ab3b51ee7d1d1a5e9749cd46b319411b
           path: lsp
           persist-credentials: false
       - uses: actions/checkout@v4

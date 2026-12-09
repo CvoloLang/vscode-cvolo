@@ -283,6 +283,10 @@
         "title": "Cvolo: Restart Language Server"
       },
       {
+        "command": "cvolo.retryPackageAnalysis",
+        "title": "Cvolo: Retry Package Analysis"
+      },
+      {
         "command": "cvolo.showTypeLayout",
         "title": "Cvolo: Show Type Layout"
       },
@@ -293,6 +297,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "cvolo.retryPackageAnalysis",
+          "when": "editorLangId == cvolo"
+        },
         {
           "command": "cvolo.showTypeLayout",
           "when": "editorLangId == cvolo"

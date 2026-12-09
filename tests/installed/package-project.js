@@ -152,6 +152,15 @@ async function run(api, obsolete = false, compatiblePackage = null) {
             assert.equal(api.getClient(), client);
             assert.equal(client.isRunning(), true);
 
+            // The manual retry must be usable while the package remains obsolete.
+            // It must neither hide the error nor invalidate the editor overlay.
+            assert.equal(client.initializeResult?.capabilities?.experimental?.cvoloPackageAnalysisRetry, true);
+            await vscode.commands.executeCommand('cvolo.retryPackageAnalysis');
+            await expectLocalNavigation(edited);
+            assert.equal((await expectPackageDiagnostic()).message, diagnostic.message);
+            assert.equal(main.getText(), edited);
+            assert.equal(api.getClient(), client);
+
             // Simulate a completed package update with a verified cached archive
             // and the lock from the independently restored compatible consumer.
             // Keep the editor overlay open; only the lock watcher should trigger
