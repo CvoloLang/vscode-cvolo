@@ -3,6 +3,7 @@
 // Install the exact VSIX into a private profile. Only a tiny test harness is a
 // development extension; Cvolo itself is loaded through normal installation.
 const fs = require('node:fs');
+const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -20,11 +21,15 @@ async function main() {
     const workspace = path.join(__dirname, 'fixtures', 'workspace');
     const harness = path.join(root, 'harness');
     const profileArgs = ['--extensions-dir=' + extensionsDir, '--user-data-dir=' + userDataDir];
+    const diagnostics = process.env.CVOLO_E2E_DIAGNOSTICS === '1';
+    let generatedWorkspace;
 
     try {
         for (const directory of [extensionsDir, workspace, harness, path.join(userDataDir, 'User')]) {
             fs.mkdirSync(directory, { recursive: true });
         }
+
+        generatedWorkspace = fs.mkdtempSync(path.join(workspace, 'installed-generated-'));
 
         fs.writeFileSync(path.join(harness, 'package.json'), JSON.stringify({
             name: 'cvolo-installed-test-harness',
@@ -35,7 +40,7 @@ async function main() {
         fs.writeFileSync(path.join(userDataDir, 'User', 'settings.json'), JSON.stringify({
             'extensions.autoUpdate': false,
             'extensions.autoCheckUpdates': false,
-            'cvolo.debug.logging': 'auto'
+            'cvolo.debug.logging': diagnostics ? 'on' : 'auto'
         }));
 
         const vscodeExecutablePath = await downloadAndUnzipVSCode('1.105.1');
@@ -57,13 +62,47 @@ async function main() {
             launchArgs: [workspace, ...profileArgs, '--disable-workspace-trust'],
             extensionTestsEnv: {
                 CVOLO_INSTALLED_EXTENSIONS_DIR: extensionsDir,
+                CVOLO_INSTALLED_GENERATED_WORKSPACE: generatedWorkspace,
+                CVOLO_E2E_DIAGNOSTICS: diagnostics ? '1' : '0',
                 ...(process.env.CVOLO_E2E_LSP_COMMIT ? {
                     CVOLO_E2E_LSP_COMMIT: process.env.CVOLO_E2E_LSP_COMMIT
                 } : {})
             }
         });
+        if (diagnostics) reportServerMetrics(userDataDir);
     } finally {
-        fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        // The extension host and its language server must be finished before
+        // removing project directories. Windows can still hold directory handles
+        // after didClose; wait for process exit and retry asynchronous removal.
+        try {
+            if (generatedWorkspace) {
+                await fs.promises.rm(generatedWorkspace, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+            }
+        } finally {
+            await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+        }
+    }
+}
+
+function reportServerMetrics(userDataDir) {
+    const logDir = path.join(userDataDir, 'User', 'globalStorage', 'cvololang.cvolo-language', 'logs');
+    const reports = [];
+    for (const name of fs.readdirSync(logDir).filter(name => /^cvolo-debug-.*\.log$/.test(name)).sort()) {
+        const lines = fs.readFileSync(path.join(logDir, name), 'utf8').split(/\r?\n/);
+        for (const line of lines) {
+            if (line.includes('[metrics] ')) reports.push(line.slice(line.indexOf('[metrics] ')));
+        }
+    }
+
+    assert.ok(reports.length > 0, 'a graceful shutdown must produce a server metrics report');
+    for (const report of reports) console.log('[installed:server-metrics] ' + report);
+
+    const workload = reports.find(report => /\bdidChange=[1-9]\d*/.test(report)
+        && /\binteractiveQueryExecutions=[1-9]\d*/.test(report));
+    assert.ok(workload, 'expected editor activity and completed timing records in at least one session');
+    for (const field of ['publicationGateWaitTotalMs', 'publicationGateHoldTotalMs',
+        'interactiveQueryWaitTotalMs', 'interactiveQueryExecutionTotalMs']) {
+        assert.ok(workload.includes(field + '='), 'missing server timing metric: ' + field);
     }
 }
 

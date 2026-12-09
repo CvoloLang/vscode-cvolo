@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: 30558d6de5a48b03c7dda3330a7eb074dfaf330c
+  CVOLO_E2E_LSP_COMMIT: 772cfae790d9346359a5606f37b2299f29bfdb71
 
 jobs:
   candidate:
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: 30558d6de5a48b03c7dda3330a7eb074dfaf330c
+          ref: 772cfae790d9346359a5606f37b2299f29bfdb71
           path: lsp
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -129,6 +129,16 @@ jobs:
       - name: Run installed candidate in VS Code
         env:
           TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"
+          else
+            node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"
+          fi
+      - name: Collect server timing with debug logging enabled
+        env:
+          TARGET: ${{ matrix.target }}
+          CVOLO_E2E_DIAGNOSTICS: '1'
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a node tests/runInstalled.js "../candidate-artifacts/candidate-$TARGET.vsix"

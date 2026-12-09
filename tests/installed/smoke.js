@@ -31,7 +31,8 @@ async function run() {
 
     const config = vscode.workspace.getConfiguration('cvolo');
     assert.equal(config.get('server.path', ''), '');
-    assert.equal(config.get('debug.logging'), 'auto');
+    const diagnostics = process.env.CVOLO_E2E_DIAGNOSTICS === '1';
+    assert.equal(config.get('debug.logging'), diagnostics ? 'on' : 'auto');
 
     const rid = ridFor(process.platform, process.arch);
     assert.ok(rid, 'supported host RID');
@@ -104,6 +105,17 @@ async function run() {
     await require('../suite/index').run();
     await require('./editor-recovery').run(api);
     await require('./large-project').run(api);
+
+    if (diagnostics) {
+        // Close the measured server gracefully while the host is still running.
+        // This flushes the session counters before the runner reads the logs.
+        const measuredClient = api.getClient();
+        await vscode.commands.executeCommand('cvolo.restartLanguageServer');
+        await until(() => {
+            const current = api.getClient();
+            return current && current !== measuredClient && current.isRunning();
+        }, 'flush diagnostic workload metrics through server restart');
+    }
 }
 
 module.exports = { run };

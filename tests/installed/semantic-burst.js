@@ -139,6 +139,7 @@ async function measureSemanticBurst(client, main, helper, replace, positionOf, {
         configuredRounds: rounds,
         completedRounds: editMs.length,
         platform: process.platform,
+        loggingMode: process.env.CVOLO_E2E_DIAGNOSTICS === '1' ? 'on' : 'auto',
         totalMs: Math.round(performance.now() - burstStarted),
         editsMs: { p50: percentile(editMs, 0.5), p95: percentile(editMs, 0.95), max: percentile(editMs, 1) },
         ...(afterRound ? {

@@ -58,7 +58,8 @@ async function expectConsole(main) {
 }
 
 async function run(api) {
-    const workspace = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const workspace = process.env.CVOLO_INSTALLED_GENERATED_WORKSPACE;
+    assert.ok(workspace, 'installed runner must own the generated workspace');
     const directory = fs.mkdtempSync(path.join(workspace, 'installed-parity-'));
     const mainPath = path.join(directory, 'Main.cvl');
     const helperPath = path.join(directory, 'Helper.cvl');
@@ -164,7 +165,7 @@ async function run(api) {
             await vscode.window.showTextDocument(document);
             await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         }
-        fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        // The runner deletes generated fixtures after the extension host exits.
     }
 }
 
