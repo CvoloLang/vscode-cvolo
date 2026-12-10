@@ -6,13 +6,15 @@ on:
   push:
     branches:
       - fix/release-parity
+      - prep/lsp-0.1.0-alpha.14
 
 permissions:
   contents: read
 
 env:
-  CVOLO_E2E_LSP_COMMIT: df2d41a2e5109f3589f68ced04ae268e805e1bbf
-  CVOLO_E2E_TOOLING_COMMIT: 0602089af6f1f7a58dce5341c70c1ced29da4ac0
+  CVOLO_E2E_LSP_COMMIT: 7fc9087bbf32d488e33eef1c8ba6c2e1c68b1b9d
+  CVOLO_E2E_LSP_VERSION: '0.1.0-alpha.14'
+  CVOLO_E2E_TOOLING_COMMIT: 81bb67a8ed6a23f77c4a089a9c8adaa1a758d3a0
   CVOLO_E2E_TOOLING_VERSION: '0.0.21.3'
   CVOLO_E2E_TARGET_FRAMEWORK: net11.0
   CVOLO_E2E_RUNTIME_VERSION: '11.0.1'
@@ -44,14 +46,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CvoloLang/lsp-cvolo
-          ref: df2d41a2e5109f3589f68ced04ae268e805e1bbf
+          ref: 7fc9087bbf32d488e33eef1c8ba6c2e1c68b1b9d
           path: lsp
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: IgorShaposhnikov/Cvolo
-          ref: 0602089af6f1f7a58dce5341c70c1ced29da4ac0
+          ref: 81bb67a8ed6a23f77c4a089a9c8adaa1a758d3a0
           path: lsp/.dev-compiler
+          persist-credentials: false
+      # Preserve the published 0.0.21.2 producer for incompatible-package
+      # controls even though the candidate LSP itself is pinned to 0.0.21.3.
+      - uses: actions/checkout@v4
+        with:
+          repository: CvoloLang/lsp-cvolo
+          ref: 403fa77acdd62669b23430dd8f03b0bd5219f9fd
+          path: published-lsp
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -74,16 +84,16 @@ jobs:
           # Use the same SDK/runtime as the verified .NET 11 LSP candidate.
           test "$(dotnet --version)" = "11.0.101"
           dotnet --info
-      # Keep an independent old producer for the incompatible-package control.
-      # The positive fixture below uses the candidate's current API revision.
+      # The old producer is fetched from its own immutable published LSP pin,
+      # not from tooling.version in the candidate source.
       - name: Fetch published Tooling for independent package fixture
-        working-directory: lsp
+        working-directory: published-lsp
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS" = Windows ]; then
-            pwsh -NoProfile -File build/fetch-tooling.ps1
+            pwsh -NoProfile -File build/fetch-tooling.ps1 -ArtifactsRoot "$GITHUB_WORKSPACE/lsp/artifacts"
           else
-            bash build/fetch-tooling.sh
+            bash build/fetch-tooling.sh --artifacts-root "$GITHUB_WORKSPACE/lsp/artifacts"
           fi
       - name: Build and verify candidate Tooling from pinned source
         working-directory: lsp
@@ -94,7 +104,6 @@ jobs:
           -ExpectedCommit "$env:CVOLO_E2E_TOOLING_COMMIT"
           -ExpectedTargetFramework "$env:CVOLO_E2E_TARGET_FRAMEWORK"
           -ExpectedToolingVersion "$env:CVOLO_E2E_TOOLING_VERSION"
-          -EnablePartialPackageAnalysis
       - name: Publish candidate server using release settings
         working-directory: lsp
         env:
@@ -123,7 +132,7 @@ jobs:
             -PublishDir $publish `
             -Rid $env:RID `
             -ToolingDir "artifacts/tooling/development-pinned" `
-            -ExpectedLanguageServerVersion $pin.languageServerVersion `
+            -ExpectedLanguageServerVersion $env:CVOLO_E2E_LSP_VERSION `
             -ExpectedLanguageServerCommit $env:CVOLO_E2E_LSP_COMMIT `
             -ExpectedToolingVersion $env:CVOLO_E2E_TOOLING_VERSION `
             -ExpectedToolingCommit $toolingCommit `
